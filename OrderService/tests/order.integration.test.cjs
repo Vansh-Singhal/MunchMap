@@ -196,3 +196,35 @@ test("orders are visible only to their student, outlet and admins", async () => 
     assert.equal((await request("/me?" + query, { auth: student })).status, 400);
   }
 });
+
+test("only the owning outlet moves orders through allowed statuses", async () => {
+  const { _id } = (await place()).data.order;
+  assert.equal((await setStatus(_id, "accepted", otherOwner)).status, 404);
+  assert.equal((await setStatus(_id, "completed")).status, 409);
+  for (const status of ["pending", "confirmed", "unknown"]) assert.equal((await setStatus(_id, status)).status, 400);
+  assert.equal((await setStatus(_id, "accepted")).data.order.status, "accepted");
+  assert.equal((await setStatus(_id, "accepted")).status, 409);
+  assert.equal((await setStatus(_id, "completed")).data.order.status, "completed");
+  assert.equal((await setStatus(_id, "cancelled")).status, 409);
+  const confirm = await fetch(baseUrl + "/confirm/" + _id, { method: "PATCH", headers: { Cookie: "token=" + student } });
+  assert.equal(confirm.status, 404);
+});
+
+test("students cancel only before acceptance", async () => {
+  const pending = (await place()).data.order._id, accepted = (await place()).data.order._id;
+  assert.equal((await cancel(pending, otherStudent)).status, 404);
+  assert.equal((await cancel(pending)).data.order.status, "cancelled");
+  assert.equal((await setStatus(pending, "accepted")).status, 409);
+  await setStatus(accepted, "accepted");
+  assert.equal((await cancel(accepted)).status, 409);
+  assert.equal((await setStatus(accepted, "cancelled")).status, 200);
+});
+
+test("simultaneous accept and cancel leave exactly one winner", async () => {
+  for (let round = 0; round < 10; round += 1) {
+    const { _id } = (await place()).data.order;
+    const [accepted, cancelled] = await Promise.all([setStatus(_id, "accepted"), cancel(_id)]);
+    assert.deepEqual([accepted.status, cancelled.status].sort(), [200, 409]);
+    assert.equal((await Order.findById(_id)).status, accepted.status === 200 ? "accepted" : "cancelled");
+  }
+});
