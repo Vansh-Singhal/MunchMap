@@ -37,6 +37,8 @@ flowchart TD
     Vendor --> Mongo
     Menu --> Mongo
     Order --> Mongo
+    Order -->|Publishes order events| Rabbit[(RabbitMQ)]
+    Rabbit -->|Order events| Gateway
     Payment[PaymentService - placeholder]
 ```
 
@@ -91,6 +93,7 @@ Gateway/src/
   index.ts
   graphql/
     createApolloGraphqlServer.ts
+    createSubscriptionServer.ts
     schema/
       base.schema.ts
       auth.schema.ts
@@ -118,6 +121,7 @@ Gateway/src/
     utils/
       buildCookieHeader.ts
       handleError.ts
+      orderPubSub.ts
   types/
     user.types.ts
     vendor.types.ts
@@ -129,7 +133,7 @@ Gateway/src/
     config.ts
   config/
     redis.ts              empty placeholder
-    rabbitmq.ts           empty placeholder
+    rabbitmq.ts           order event consumer
 ```
 
 ### Schema rules
@@ -163,7 +167,7 @@ Gateway/src/
 - Request-scoped Express objects, cookies, token, and headers belong in `Gateway/src/utils/context.ts` and its `GQLContext` interface.
 - Reusable gateway input and response interfaces belong in `Gateway/src/types/`. Existing account contracts live in `user.types.ts`; new domains should have corresponding domain type files.
 - Keep GraphQL SDL, TypeScript interfaces, adapter payloads, and REST responses aligned. A TypeScript cast does not resolve a runtime mismatch.
-- Apollo construction belongs in `graphql/createApolloGraphqlServer.ts`; Express startup and `/graphql` mounting belong in `Gateway/src/index.ts`.
+- Schema and Apollo construction belong in `graphql/createApolloGraphqlServer.ts`; the WebSocket subscription transport belongs in `graphql/createSubscriptionServer.ts`; Express startup and `/graphql` mounting belong in `Gateway/src/index.ts`.
 
 ### Example: adding an authorized menu GraphQL operation
 
@@ -209,7 +213,7 @@ Keep route protection visible in the route module. Place resource-ownership and 
 
 Keep runtime values in environment configuration and existing configuration modules. Do not commit secrets or generated `dist/` and `node_modules/` directories. Preserve exact directory casing in references and build contexts.
 
-Each service owns its dependency manifest, lockfile, compiler configuration, and Dockerfile. Container orchestration belongs in root `docker-compose.yaml`. Do not assume a root npm workspace exists. Redis and RabbitMQ files are empty placeholders; using either requires an agreed integration rather than treating them as operational dependencies.
+Each service owns its dependency manifest, lockfile, compiler configuration, and Dockerfile. Container orchestration belongs in root `docker-compose.yaml`. Do not assume a root npm workspace exists. The Redis file is an empty placeholder and needs an agreed integration before use. RabbitMQ carries order events only, as described in section 5; other uses need agreement.
 
 Gateway, UserService, VendorService, MenuService, and OrderService expose `typecheck` (`tsc --noEmit`), runnable with `npm --prefix <Service> run typecheck` or `pnpm --dir <Service> typecheck`. Dependency installation remains `npm ci` using the existing npm lockfiles. Their local `pnpm-workspace.yaml` files disable automatic dependency replacement before script execution; they do not create a shared root workspace. Add explicit portable exported types when necessary, rather than weakening compiler settings.
 
@@ -304,7 +308,7 @@ All paths are relative to `/api/menu`:
 - `orderNumber` is unique across all outlets. `dailyNumber` restarts at 1 for each outlet at midnight India time, and `orderDate` stores that India calendar date. Both use atomic counters in the `counters` collection; a failed save can leave a gap.
 - Students see their own orders, vendors see orders for the outlet resolved through VendorService `GET /me`, and admins can read all orders but not change them. Orders outside the viewer's access return 404.
 - Status changes filter atomically by order, owner, and allowed current status; a conflicting change returns 409. Vendors accept, complete, or cancel. Students cancel only before acceptance. `confirmed` is reserved for future payment integration and no endpoint sets it.
-- Startup requires `JWT_KEY`, `VENDOR_SERVICE_URL`, and `MENU_SERVICE_URL`, then awaits MongoDB before listening. `MONGO_DB_NAME` defaults to `orderdb`. Prototype order records are not migrated.
+- Startup requires `JWT_KEY`, `VENDOR_SERVICE_URL`, `MENU_SERVICE_URL`, and `RABBITMQ_URL`, then awaits MongoDB before listening. `MONGO_DB_NAME` defaults to `orderdb`. Prototype order records are not migrated.
 - The gateway allows 15 seconds for order placement because it depends on nested service lookups; other order calls keep the five-second timeout.
 
 #### Order REST endpoints
@@ -340,6 +344,16 @@ stateDiagram-v2
     accepted --> completed: Vendor
     accepted --> cancelled: Vendor
 ```
+
+### Order events
+
+- Orders are placed and changed synchronously over HTTP. RabbitMQ only announces changes that have already been saved.
+- OrderService publishes `order.created`, `order.accepted`, `order.completed`, and `order.cancelled` to the durable topic exchange `munchmap.orders`. Messages contain `eventId`, `type`, `occurredAt`, `status`, `orderId`, `orderNumber`, `userId`, and `vendorId`.
+- Each event is stored in the order's `pendingEvents` in the same write as the change, and removed after the broker confirms it. Unsent events are retried every five seconds, so a RabbitMQ outage delays events without failing orders.
+- Delivery is at least once. Consumers must tolerate repeated or out-of-order events, using `eventId` where repetition matters.
+- Each gateway instance reads events through its own temporary queue and serves the `orderUpdated` and `outletOrderUpdated` subscriptions at `/graphql` over WebSocket (`graphql-transport-ws`). Access is checked when subscribing, and every update reloads the order from OrderService with the subscriber's cookie.
+- Live updates are not replayed: events that arrive while a client or gateway is disconnected are missed, so clients must reload orders after reconnecting. A consumer that must not miss events needs its own durable queue.
+- WebSocket connections serve subscriptions only. Browser origins must match the gateway host or be listed in `WS_ALLOWED_ORIGINS`. The gateway runs without live updates when `RABBITMQ_URL` is unset.
 
 Transition enforcement belongs in `OrderService/src/controllers/orderController.ts`; allowed persisted statuses belong in `OrderService/src/models/Order.ts`. Do not introduce new transition semantics in gateway resolvers. Changes to payment confirmation, cancellation rules, numbering scope, or timezone require clarification when the task does not define them.
 
