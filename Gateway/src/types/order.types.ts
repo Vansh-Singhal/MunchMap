@@ -41,3 +41,10 @@ export interface OrderListResponse extends BasicResponse {
   limit?: number;
   count?: number;
 }
+
+export interface OrderEvent {
+  eventId: string;
+  type: string;
+  orderId: string;
+  vendorId: string;
+}
