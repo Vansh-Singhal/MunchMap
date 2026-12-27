@@ -15,12 +15,13 @@ The project brings the main activities involved in ordering food into one platfo
 - Account registration, login, logout, profile updates, password changes, and account deletion.
 - Outlet listings with names, locations, opening hours, and open/closed status.
 - Menu items with descriptions, prices, categories, image URLs, and availability.
-- Order creation with item quantities, totals, and daily order numbers.
-- Order retrieval and status updates for confirmation, acceptance, completion, and cancellation.
+- Order creation with item quantities, totals calculated from the menu, a unique order number, and a daily number for each outlet.
+- Order retrieval and status updates for acceptance, completion, and cancellation.
+- Live order updates for students and vendors.
 - Administrative user management.
 
 ## Current status
 
 MunchMap is under development. The repository currently contains the backend implementation; a web or mobile interface is not included.
 
-Payment processing has not been implemented. The existing order-confirmation operation does not verify payment. Locations are currently stored as text, and an interactive map is not included. Integration and authorization work remains before the platform is ready for production use.
+Payment processing has not been implemented, so vendors accept orders without a payment check. Locations are currently stored as text, and an interactive map is not included. Payment integration and production hardening remain before the platform is ready for production use.
