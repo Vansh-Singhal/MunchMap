@@ -25,3 +25,4 @@ const getServiceUrl = (name: string): string => {
 };
 
 export const getVendorServiceUrl = (): string => getServiceUrl("VENDOR_SERVICE_URL");
+export const getMenuServiceUrl = (): string => getServiceUrl("MENU_SERVICE_URL");

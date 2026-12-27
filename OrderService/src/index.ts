@@ -4,7 +4,7 @@ import dotenv from "dotenv";
 import cors from "cors";
 dotenv.config();
 
-import { getPort, getVendorServiceUrl } from "./utils/config";
+import { getMenuServiceUrl, getPort, getVendorServiceUrl } from "./utils/config";
 import connectDB from "./config/dbconfig";
 import router from "./routes/orderRouter";
 
@@ -34,6 +34,7 @@ const start = async (): Promise<void> => {
   const port = getPort();
   if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
   getVendorServiceUrl();
+  getMenuServiceUrl();
   await connectDB();
   createApp().listen(port, () => {
     console.log(`Order service is running on port ${port}`);
