@@ -15,12 +15,12 @@ export const createVendor = async (
   if (!req.vendorUserId) return handleError(res, "Authentication required", 401);
   try {
     // The unique user index enforces one outlet even for simultaneous requests.
-    const vendor = await VendorDB.create({
+    const vendor = await new VendorDB({
       ...req.body,
       user: req.vendorUserId,
       isOpen: false,
       isActive: false,
-    });
+    }).save();
     const { user: _user, __v: _version, ...outlet } = vendor.toObject();
     return res.status(201).json({ success: true, message: "Vendor created successfully", vendor: outlet });
   } catch (error: unknown) {
@@ -88,7 +88,7 @@ export const updateVendor = async (
     const vendor = await VendorDB.findOneAndUpdate(
       { _id: req.params.vendorId, user: req.vendorUserId },
       { $set: req.body },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) return handleError(res, "Owned outlet not found", 404);
     return res.status(200).json({ success: true, message: "Vendor updated successfully", vendor });
@@ -105,7 +105,7 @@ const setVendorActivation = async (
     const vendor = await VendorDB.findOneAndUpdate(
       { _id: req.params.vendorId, user: req.vendorUserId },
       { $set: isActive ? { isActive: true } : { isActive: false, isOpen: false } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) return handleError(res, "Owned outlet not found", 404);
     return res.status(200).json({ success: true, message: `Vendor ${isActive ? "activated" : "deactivated"} successfully`, vendor });
@@ -129,7 +129,7 @@ export const updateVendorStatus = async (
       { _id: req.params.vendorId, user: req.vendorUserId,
         ...(req.body.isOpen ? { isActive: true } : {}) },
       { $set: { isOpen: req.body.isOpen } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) {
       const ownedOutlet = await VendorDB.findOne({ _id: req.params.vendorId, user: req.vendorUserId }).select("isActive");

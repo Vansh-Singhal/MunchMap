@@ -12,6 +12,7 @@ import { fetchOwnOutlet, fetchPublicOutlet } from "../utils/vendorApi";
 export const createOrder = async (
   req: OrderAuthRequest<Record<string, string>, CreateOrderBody>, res: Response
 ): Promise<Response> => {
+  if (!req.userId) return handleError(res, "Authentication required", 401);
   try {
     const { vendorId, items } = req.body;
     const outlet = await fetchPublicOutlet(vendorId);
@@ -104,7 +105,7 @@ const changeStatus = async (
 ): Promise<Response> => {
   const order = await OrderDB.findOneAndUpdate(
     { ...owned, status: { $in: from } }, { $set: { status: to }, $push: { pendingEvents: orderEvent(to) } },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   );
   if (order) {
     void dispatchOrderEvents();
