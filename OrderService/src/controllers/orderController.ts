@@ -153,21 +153,11 @@ export const updateOrderStatus = async (
   }
 };
 
-// Get all orders (admin/debug route)
-export const getAllOrders = async (
-  _: OrderAuthRequest,
-  res: Response
-): Promise<Response> => {
+export const getAllOrders = async (_: OrderAuthRequest, res: Response): Promise<Response> => {
   try {
-    const orders: Order[] = await OrderDB.find().sort({ createdAt: -1 });
-
-    return res.status(200).json({
-      success: true,
-      message: "All orders retrieved successfully",
-      orders,
-    });
-  } catch (err: unknown) {
-    return handleOrderError(res, err);
+    return await listOrders({}, res);
+  } catch (error: unknown) {
+    return handleOrderError(res, error);
   }
 };
 

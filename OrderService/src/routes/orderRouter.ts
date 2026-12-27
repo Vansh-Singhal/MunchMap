@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   createOrder,
+  getAllOrders,
   getOrderById,
   getMyOrders,
   getOutletOrders,
@@ -16,6 +17,7 @@ router.use(protect);
 
 router.post("/", requireRole("student"), validateRequest(createOrderSchema), createOrder);
 
+router.get("/", requireRole("admin"), validateRequest(orderListSchema, "query"), getAllOrders);
 router.get("/me", requireRole("student"), validateRequest(orderListSchema, "query"), getMyOrders);
 router.get("/outlet", requireRole("vendor"), validateRequest(orderListSchema, "query"), getOutletOrders);
 router.get("/:orderId", getOrderById);
