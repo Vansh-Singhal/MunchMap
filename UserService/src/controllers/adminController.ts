@@ -32,7 +32,7 @@ export const updateUserById = async (
   req: Request<{ id: string }, unknown, UpdateAdminUserBody>, res: Response
 ): Promise<Response> => {
   try {
-    const user = await UserDB.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true, runValidators: true });
+    const user = await UserDB.findByIdAndUpdate(req.params.id, { $set: req.body }, { returnDocument: "after", runValidators: true });
     if (!user) return handleError(res, "User not found", 404);
     return res.status(200).json({ success: true, message: "User updated successfully", user });
   } catch (error: unknown) {
