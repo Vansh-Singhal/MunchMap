@@ -113,12 +113,14 @@ services:
       VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
       MENU_SERVICE_URL: http://menu:3000/api/menu
       ORDER_SERVICE_URL: http://order:3000/api/orders
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
 
     depends_on:
       - user
       - vendor
       - menu
       - order
+      - rabbitmq
 
 
 volumes:
