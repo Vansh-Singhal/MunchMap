@@ -6,7 +6,7 @@ import { CreateOrderBody, OrderListQuery } from "../types/orderBody";
 import { handleError, handleOrderError } from "../utils/handleError";
 import { fetchMenuItem } from "../utils/menuApi";
 import { indiaDate } from "../utils/orderDate";
-import { fetchPublicOutlet } from "../utils/vendorApi";
+import { fetchOwnOutlet, fetchPublicOutlet } from "../utils/vendorApi";
 
 
 export const createOrder = async (
@@ -91,24 +91,12 @@ export const getMyOrders = async (req: OrderAuthRequest, res: Response): Promise
   }
 };
 
-// Get all orders for a specific vendor
-export const getOrdersByVendor = async (
-  req: OrderAuthRequest<{ vendorId: string }>,
-  res: Response
-): Promise<Response> => {
+export const getOutletOrders = async (req: OrderAuthRequest, res: Response): Promise<Response> => {
   try {
-    const { vendorId } = req.params;
-    const orders: Order[] = await OrderDB.find({ vendor: vendorId }).sort({
-      createdAt: -1,
-    });
-
-    return res.status(200).json({
-      success: true,
-      message: "Vendor orders retrieved successfully",
-      orders,
-    });
-  } catch (err: unknown) {
-    return handleOrderError(res, err);
+    const outlet = await fetchOwnOutlet(req.cookies.token);
+    return await listOrders({ vendor: outlet._id }, res);
+  } catch (error: unknown) {
+    return handleOrderError(res, error);
   }
 };
 

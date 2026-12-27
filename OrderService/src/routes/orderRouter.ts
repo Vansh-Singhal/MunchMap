@@ -3,7 +3,7 @@ import {
   createOrder,
   getOrderById,
   getMyOrders,
-  getOrdersByVendor,
+  getOutletOrders,
   updateOrderStatus,
   updateToConfirmed
 } from "../controllers/orderController";
@@ -17,12 +17,8 @@ router.use(protect);
 router.post("/", requireRole("student"), validateRequest(createOrderSchema), createOrder);
 
 router.get("/me", requireRole("student"), validateRequest(orderListSchema, "query"), getMyOrders);
-
+router.get("/outlet", requireRole("vendor"), validateRequest(orderListSchema, "query"), getOutletOrders);
 router.get("/:orderId", getOrderById);
-
-// Get all orders for a specific vendor
-// GET /order/vendor/vendorid
-router.get("/vendor/:vendorId",requireRole("vendor"), getOrdersByVendor);
 
 // Update order status (confirmed, accepted, completed, cancelled)
 // PATCH /order/status/orderid
