@@ -5,7 +5,7 @@ import cors from "cors";
 dotenv.config();
 
 const app = express();
-import { PORT } from "./utils/config";
+import { getPort } from "./utils/config";
 import connectDB from "./config/dbconfig";
 
 import router from "./routes/orderRouter";
@@ -24,6 +24,6 @@ app.use("/api/orders/", router);
 
 connectDB();
 
-app.listen(PORT, () => {
-  console.log(`Order service is running on port ${PORT}`);
+app.listen(getPort(), () => {
+  console.log(`Order service is running on port ${getPort()}`);
 });
