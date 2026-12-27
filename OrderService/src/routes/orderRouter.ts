@@ -10,7 +10,7 @@ import {
 } from "../controllers/orderController";
 import { protect, requireRole } from "../middlewares/authMiddleware";
 import { validateRequest } from "../middlewares/validateRequest";
-import { createOrderSchema, orderListSchema } from "../types/orderBody";
+import { createOrderSchema, orderIdSchema, orderListSchema } from "../types/orderBody";
 
 const router: Router = Router();
 router.use(protect);
@@ -20,7 +20,7 @@ router.post("/", requireRole("student"), validateRequest(createOrderSchema), cre
 router.get("/", requireRole("admin"), validateRequest(orderListSchema, "query"), getAllOrders);
 router.get("/me", requireRole("student"), validateRequest(orderListSchema, "query"), getMyOrders);
 router.get("/outlet", requireRole("vendor"), validateRequest(orderListSchema, "query"), getOutletOrders);
-router.get("/:orderId", getOrderById);
+router.get("/:orderId", validateRequest(orderIdSchema, "params"), getOrderById);
 
 // Update order status (confirmed, accepted, completed, cancelled)
 // PATCH /order/status/orderid

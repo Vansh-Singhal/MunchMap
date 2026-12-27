@@ -22,3 +22,5 @@ export const orderListSchema = z.strictObject({
 });
 
 export type OrderListQuery = z.infer<typeof orderListSchema>;
+
+export const orderIdSchema = z.strictObject({ orderId: objectId });

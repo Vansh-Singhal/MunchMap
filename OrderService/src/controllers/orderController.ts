@@ -47,29 +47,21 @@ export const createOrder = async (
   }
 };
 
-// Get order by ID
+const visibleOrders = async (req: OrderAuthRequest<{ orderId: string }>) => {
+  if (req.role === "admin") return {};
+  if (req.role === "vendor") return { vendor: (await fetchOwnOutlet(req.cookies.token))._id };
+  return { user: String(req.userId) };
+};
+
 export const getOrderById = async (
-  req: OrderAuthRequest<{ orderId: string }>,
-  res: Response
+  req: OrderAuthRequest<{ orderId: string }>, res: Response
 ): Promise<Response> => {
   try {
-    const { orderId } = req.params;
-
-    const order: Order | null = await OrderDB.findById(orderId);
-
-    if (!order) {
-      return res
-        .status(404)
-        .json({ success: false, message: "Order not found" });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: "Order retrieved successfully",
-      order,
-    });
-  } catch (err: unknown) {
-    return handleOrderError(res, err);
+    const order = await OrderDB.findOne({ _id: req.params.orderId, ...await visibleOrders(req) });
+    if (!order) return handleError(res, "Order not found", 404);
+    return res.status(200).json({ success: true, message: "Order retrieved successfully", order });
+  } catch (error: unknown) {
+    return handleOrderError(res, error);
   }
 };
 
