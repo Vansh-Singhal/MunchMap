@@ -15,12 +15,12 @@ export const createVendor = async (
   if (!req.vendorUserId) return handleError(res, "Authentication required", 401);
   try {
     // The unique user index enforces one outlet even for simultaneous requests.
-    const vendor = await VendorDB.create({
+    const vendor = await new VendorDB({
       ...req.body,
       user: req.vendorUserId,
       isOpen: false,
       isActive: false,
-    });
+    }).save();
     const { user: _user, __v: _version, ...outlet } = vendor.toObject();
     return res.status(201).json({ success: true, message: "Vendor created successfully", vendor: outlet });
   } catch (error: unknown) {
