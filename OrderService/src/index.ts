@@ -4,8 +4,10 @@ import dotenv from "dotenv";
 import cors from "cors";
 dotenv.config();
 
-import { getMenuServiceUrl, getPort, getVendorServiceUrl } from "./utils/config";
+import { getMenuServiceUrl, getPort, getRabbitMqUrl, getVendorServiceUrl } from "./utils/config";
 import connectDB from "./config/dbconfig";
+import { connectRabbitMq } from "./config/rabbitmq";
+import { startOrderEventRetries } from "./utils/orderEvents";
 import router from "./routes/orderRouter";
 
 export const createApp = (): Express => {
@@ -35,7 +37,10 @@ const start = async (): Promise<void> => {
   if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
   getVendorServiceUrl();
   getMenuServiceUrl();
+  getRabbitMqUrl();
   await connectDB();
+  await connectRabbitMq();
+  startOrderEventRetries();
   createApp().listen(port, () => {
     console.log(`Order service is running on port ${port}`);
   });
