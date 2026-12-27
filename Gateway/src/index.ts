@@ -1,10 +1,14 @@
 import express from "express";
+import { createServer } from "http";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 dotenv.config();
 
-import { createApolloGraphqlServer } from "./graphql/createApolloGraphqlServer";
+import { createApolloGraphqlServer, createGraphqlSchema } from "./graphql/createApolloGraphqlServer";
+import { createSubscriptionServer } from "./graphql/createSubscriptionServer";
+import { broadcastOrderEvent } from "./graphql/utils/orderPubSub";
+import { consumeOrderEvents } from "./config/rabbitmq";
 import { buildContext } from "./utils/context";
 import { expressMiddleware } from "@as-integrations/express5";
 import { PORT } from "./utils/config";
@@ -21,7 +25,8 @@ app.use(cors({
 }));
 
 const init = async () => {
-  const apolloserver = await createApolloGraphqlServer();
+  const schema = createGraphqlSchema();
+  const apolloserver = await createApolloGraphqlServer(schema);
   await apolloserver.start();
 
   app.use(
@@ -33,7 +38,11 @@ const init = async () => {
     })
   );
 
-  app.listen(PORT, () => {
+  const server = createServer(app);
+  createSubscriptionServer(server, schema);
+  await consumeOrderEvents(broadcastOrderEvent);
+
+  server.listen(PORT, () => {
     console.log(`Gateway running on port ${PORT}`);
   });
 };

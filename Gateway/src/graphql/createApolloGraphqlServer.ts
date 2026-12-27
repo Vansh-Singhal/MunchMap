@@ -1,12 +1,8 @@
 import { ApolloServer } from "@apollo/server";
-import { typeDefs } from "./schema/index";    // placeholder - you will create these
-import resolvers from "./resolvers"; // placeholder - you will create these
+import { makeExecutableSchema } from "@graphql-tools/schema";
+import { typeDefs } from "./schema/index";
+import resolvers from "./resolvers";
 
-export const createApolloGraphqlServer = async () => {
-  const server = new ApolloServer({
-    typeDefs,
-    resolvers,
-  });
+export const createGraphqlSchema = () => makeExecutableSchema({ typeDefs, resolvers });
 
-  return server;
-};
+export const createApolloGraphqlServer = async (schema = createGraphqlSchema()) => new ApolloServer({ schema });

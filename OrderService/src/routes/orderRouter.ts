@@ -1,39 +1,28 @@
 import { Router } from "express";
 import {
+  cancelMyOrder,
   createOrder,
+  getAllOrders,
   getOrderById,
-  getOrdersByUser,
-  getOrdersByVendor,
+  getMyOrders,
+  getOutletOrders,
   updateOrderStatus,
-  updateToConfirmed
 } from "../controllers/orderController";
-import { isVendor, protect } from "../middlewares/authMiddleware";
+import { protect, requireRole } from "../middlewares/authMiddleware";
+import { validateRequest } from "../middlewares/validateRequest";
+import { createOrderSchema, orderIdSchema, orderListSchema, orderStatusSchema } from "../types/orderBody";
 
-const router = Router();
+const router: Router = Router();
 router.use(protect);
 
-// Create a new order
-// POST /order/
-router.post("/", createOrder);
+router.post("/", requireRole("student"), validateRequest(createOrderSchema), createOrder);
 
-// Get order by ID
-// GET /order/orderid
-router.get("/:orderId", getOrderById);
+router.get("/", requireRole("admin"), validateRequest(orderListSchema, "query"), getAllOrders);
+router.get("/me", requireRole("student"), validateRequest(orderListSchema, "query"), getMyOrders);
+router.get("/outlet", requireRole("vendor"), validateRequest(orderListSchema, "query"), getOutletOrders);
+router.get("/:orderId", validateRequest(orderIdSchema, "params"), getOrderById);
 
-// Get all orders for a specific user
-// GET /order/user/userid
-router.get("/user/:userId", getOrdersByUser);
-
-// Get all orders for a specific vendor
-// GET /order/vendor/vendorid
-router.get("/vendor/:vendorId",isVendor, getOrdersByVendor);
-
-// Update order status (confirmed, accepted, completed, cancelled)
-// PATCH /order/status/orderid
-router.patch("/status/:orderId/",isVendor , updateOrderStatus);
-
-// Update order status from pending to confirmed
-// PATCH /order/confirm/orderid
-router.patch("/confirm/:orderId/", updateToConfirmed);
+router.patch("/:orderId/status", requireRole("vendor"), validateRequest(orderIdSchema, "params"), validateRequest(orderStatusSchema), updateOrderStatus);
+router.patch("/:orderId/cancel", requireRole("student"), validateRequest(orderIdSchema, "params"), cancelMyOrder);
 
 export default router;
