@@ -8,7 +8,6 @@ import { fetchMenuItem } from "../utils/menuApi";
 import { indiaDate } from "../utils/orderDate";
 import { fetchOwnOutlet, fetchPublicOutlet } from "../utils/vendorApi";
 
-
 export const createOrder = async (
   req: OrderAuthRequest<Record<string, string>, CreateOrderBody>, res: Response
 ): Promise<Response> => {
