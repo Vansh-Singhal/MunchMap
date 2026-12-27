@@ -1,4 +1,4 @@
-import express, { Express } from "express";
+import express, { ErrorRequestHandler, Express } from "express";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 import cors from "cors";
@@ -15,6 +15,18 @@ export const createApp = (): Express => {
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
   app.use("/api/orders", router);
+
+  const handleRequestError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
+    const status = typeof error === "object" && error !== null && "status" in error
+      ? error.status : undefined;
+    if (status === 400 || status === 413 || status === 415) {
+      res.status(status).json({ success: false, message: "Invalid request body" });
+      return;
+    }
+    console.error("Order request failed", error instanceof Error ? error.name : "Unknown error");
+    res.status(500).json({ success: false, message: "Internal server error" });
+  };
+  app.use(handleRequestError);
   return app;
 };
 
