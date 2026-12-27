@@ -16,3 +16,12 @@ export const getPort = (): number => {
   }
   return port;
 };
+
+const getServiceUrl = (name: string): string => {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is required`);
+  if (!["http:", "https:"].includes(new URL(value).protocol)) throw new Error(`Invalid ${name}`);
+  return value.replace(/\/$/, "");
+};
+
+export const getVendorServiceUrl = (): string => getServiceUrl("VENDOR_SERVICE_URL");
