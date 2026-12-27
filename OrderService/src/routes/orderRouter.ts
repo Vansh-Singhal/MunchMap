@@ -2,29 +2,23 @@ import { Router } from "express";
 import {
   createOrder,
   getOrderById,
-  getOrdersByUser,
+  getMyOrders,
   getOrdersByVendor,
   updateOrderStatus,
   updateToConfirmed
 } from "../controllers/orderController";
 import { protect, requireRole } from "../middlewares/authMiddleware";
 import { validateRequest } from "../middlewares/validateRequest";
-import { createOrderSchema } from "../types/orderBody";
+import { createOrderSchema, orderListSchema } from "../types/orderBody";
 
 const router: Router = Router();
 router.use(protect);
 
-// Create a new order
-// POST /order/
 router.post("/", requireRole("student"), validateRequest(createOrderSchema), createOrder);
 
-// Get order by ID
-// GET /order/orderid
-router.get("/:orderId", getOrderById);
+router.get("/me", requireRole("student"), validateRequest(orderListSchema, "query"), getMyOrders);
 
-// Get all orders for a specific user
-// GET /order/user/userid
-router.get("/user/:userId", getOrdersByUser);
+router.get("/:orderId", getOrderById);
 
 // Get all orders for a specific vendor
 // GET /order/vendor/vendorid

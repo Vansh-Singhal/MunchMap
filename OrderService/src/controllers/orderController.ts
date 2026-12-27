@@ -2,7 +2,7 @@ import { Response } from "express";
 import OrderDB, { Order } from "../models/Order";
 import { nextSequence } from "../models/Counter";
 import { OrderAuthRequest } from "../types/authRequest";
-import { CreateOrderBody } from "../types/orderBody";
+import { CreateOrderBody, OrderListQuery } from "../types/orderBody";
 import { handleError, handleOrderError } from "../utils/handleError";
 import { fetchMenuItem } from "../utils/menuApi";
 import { indiaDate } from "../utils/orderDate";
@@ -73,23 +73,21 @@ export const getOrderById = async (
   }
 };
 
-// Get all orders for a specific user
-export const getOrdersByUser = async (
-  req: OrderAuthRequest,
-  res: Response
-): Promise<Response> => {
-  try {
-    const orders: Order[] = await OrderDB.find({ user: String(req.userId) }).sort({
-      createdAt: -1,
-    });
+const listOrders = async (filter: { user?: string; vendor?: string }, res: Response): Promise<Response> => {
+  const { offset, limit }: OrderListQuery = res.locals.validatedQuery;
+  const [orders, total] = await Promise.all([
+    OrderDB.find(filter).sort({ _id: -1 }).skip(offset).limit(limit), OrderDB.countDocuments(filter),
+  ]);
+  return res.status(200).json({ success: true, message: "Orders retrieved successfully",
+    orders, total, offset, limit, count: orders.length });
+};
 
-    return res.status(200).json({
-      success: true,
-      message: "Orders retrieved successfully",
-      orders,
-    });
-  } catch (err: unknown) {
-    return handleOrderError(res, err);
+export const getMyOrders = async (req: OrderAuthRequest, res: Response): Promise<Response> => {
+  if (!req.userId) return handleError(res, "Authentication required", 401);
+  try {
+    return await listOrders({ user: req.userId }, res);
+  } catch (error: unknown) {
+    return handleOrderError(res, error);
   }
 };
 

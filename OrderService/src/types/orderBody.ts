@@ -13,3 +13,12 @@ export const createOrderSchema = z.strictObject({
 });
 
 export type CreateOrderBody = z.infer<typeof createOrderSchema>;
+
+const integerQuery = (minimum: number) => z.string().regex(/^(0|[1-9]\d*)$/)
+  .transform(Number).pipe(z.number().int().min(minimum));
+
+export const orderListSchema = z.strictObject({
+  offset: integerQuery(0).default(0), limit: integerQuery(1).default(10),
+});
+
+export type OrderListQuery = z.infer<typeof orderListSchema>;
