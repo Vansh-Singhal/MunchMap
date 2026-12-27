@@ -106,3 +106,53 @@ test("order routes require a valid token and the right role", async () => {
   assert.equal((await setStatus(data.order._id, "accepted", admin)).status, 403);
   assert.equal((await cancel(data.order._id, owner)).status, 403);
 });
+
+test("orders use menu prices, reject client prices and hide internal fields", async () => {
+  const { status, data } = await place(student, { vendorId: outletId, items: [
+    { menuItemId: sandwichId, quantity: 2 }, { menuItemId: teaId, quantity: 3 },
+  ] });
+  assert.equal(status, 201);
+  const { order } = data;
+  assert.equal(order.totalPrice, 100.85);
+  assert.equal(order.currency, "INR");
+  assert.equal(order.status, "pending");
+  assert.equal(order.user, studentId);
+  assert.equal(order.vendor, outletId);
+  assert.deepEqual(order.items, [
+    { menuItemId: sandwichId, name: "Sandwich", quantity: 2, price: 49.99 },
+    { menuItemId: teaId, name: "Tea", quantity: 3, price: 0.29 },
+  ]);
+  for (const field of ["totalPaise", "__v"]) assert.equal(field in order, false);
+  assert.equal((await Order.findById(order._id)).totalPaise, 10085);
+
+  const item = { menuItemId: sandwichId, quantity: 1 };
+  for (const body of [{}, { vendorId: outletId }, { vendorId: outletId, items: [] }, { vendorId: "bad", items: [item] },
+    { vendorId: outletId, items: [{ ...item, price: 1 }] }, { vendorId: outletId, items: [item], totalPrice: 1 },
+    { vendorId: outletId, items: [{ ...item, quantity: 0 }] }, { vendorId: outletId, items: [{ ...item, quantity: 1.5 }] },
+    { vendorId: outletId, items: [item, item] }, { vendorId: outletId, items: [{ quantity: 1 }] }]) {
+    const rejected = await place(student, body);
+    assert.equal(rejected.status, 400);
+    assert.ok(rejected.data.errors.length);
+  }
+  assert.equal(await Order.countDocuments(), 1);
+});
+
+test("orders need an open outlet with available items of its own", async () => {
+  const order = (vendorId, menuItemId, quantity = 1) => place(student, { vendorId, items: [{ menuItemId, quantity }] });
+  assert.equal((await order(id(), sandwichId)).status, 404);
+  assert.equal((await order(closedOutletId, sandwichId)).status, 409);
+  assert.equal((await order(outletId, id())).status, 404);
+  assert.equal((await order(outletId, otherItemId)).status, 400);
+  assert.equal((await order(outletId, sandwichId, Number.MAX_SAFE_INTEGER)).status, 400);
+  const soldOut = await order(outletId, soldOutId);
+  assert.equal(soldOut.status, 409);
+  assert.match(soldOut.data.message, /Cake/);
+  for (const mode of ["failure", "invalid"]) {
+    upstreamMode = mode;
+    const result = await order(outletId, sandwichId);
+    assert.equal(result.status, 503);
+    assert.doesNotMatch(result.data.message, /private/);
+  }
+  assert.equal(await Order.countDocuments(), 0);
+  assert.equal(leakedCookie, undefined);
+});
