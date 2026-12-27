@@ -6,6 +6,7 @@ import { CreateOrderBody, OrderListQuery, UpdateOrderStatusBody } from "../types
 import { handleError, handleOrderError } from "../utils/handleError";
 import { fetchMenuItem } from "../utils/menuApi";
 import { indiaDate } from "../utils/orderDate";
+import { dispatchOrderEvents, orderEvent } from "../utils/orderEvents";
 import { fetchOwnOutlet, fetchPublicOutlet } from "../utils/vendorApi";
 
 export const createOrder = async (
@@ -38,8 +39,9 @@ export const createOrder = async (
     ]);
     const order = await OrderDB.create({
       orderNumber, dailyNumber, orderDate, user: req.userId, vendor: vendorId,
-      items: orderItems, totalPaise, status: "pending",
+      items: orderItems, totalPaise, status: "pending", pendingEvents: [orderEvent("pending")],
     });
+    void dispatchOrderEvents();
     return res.status(201).json({ success: true, message: "Order created successfully", order });
   } catch (error: unknown) {
     return handleOrderError(res, error);
@@ -101,9 +103,13 @@ const changeStatus = async (
   owned: { _id: string; user?: string; vendor?: string }, from: OrderStatus[], to: OrderStatus, res: Response
 ): Promise<Response> => {
   const order = await OrderDB.findOneAndUpdate(
-    { ...owned, status: { $in: from } }, { $set: { status: to } }, { new: true, runValidators: true }
+    { ...owned, status: { $in: from } }, { $set: { status: to }, $push: { pendingEvents: orderEvent(to) } },
+    { new: true, runValidators: true }
   );
-  if (order) return res.status(200).json({ success: true, message: `Order ${to}`, order });
+  if (order) {
+    void dispatchOrderEvents();
+    return res.status(200).json({ success: true, message: `Order ${to}`, order });
+  }
   const current = await OrderDB.findOne(owned).select("status");
   if (!current) return handleError(res, "Order not found", 404);
   return handleError(res, `Cannot change status from ${current.status} to ${to}`, 409);
