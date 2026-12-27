@@ -55,4 +55,8 @@ export default `#graphql
     updateOrderStatus(input: UpdateOrderStatusInput!): OrderResponse!
     cancelMyOrder(input: OrderIdInput!): OrderResponse!
   }
+  extend type Subscription {
+    orderUpdated(input: OrderIdInput!): OrderResponse!
+    outletOrderUpdated: OrderResponse!
+  }
 `;

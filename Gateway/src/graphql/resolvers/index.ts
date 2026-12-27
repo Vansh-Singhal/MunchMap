@@ -21,5 +21,9 @@ export default {
     ...vendorResolvers.Mutation,
     ...menuResolvers.Mutation,
     ...orderResolvers.Mutation,
-  }
+  },
+
+  Subscription: {
+    ...orderResolvers.Subscription,
+  },
 };
