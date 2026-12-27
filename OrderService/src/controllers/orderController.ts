@@ -122,6 +122,17 @@ export const updateOrderStatus = async (
   }
 };
 
+export const cancelMyOrder = async (
+  req: OrderAuthRequest<{ orderId: string }>, res: Response
+): Promise<Response> => {
+  if (!req.userId) return handleError(res, "Authentication required", 401);
+  try {
+    return await changeStatus({ _id: req.params.orderId, user: req.userId }, ["pending", "confirmed"], "cancelled", res);
+  } catch (error: unknown) {
+    return handleOrderError(res, error);
+  }
+};
+
 export const getAllOrders = async (_: OrderAuthRequest, res: Response): Promise<Response> => {
   try {
     return await listOrders({}, res);

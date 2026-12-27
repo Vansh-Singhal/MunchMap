@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  cancelMyOrder,
   createOrder,
   getAllOrders,
   getOrderById,
@@ -22,5 +23,6 @@ router.get("/outlet", requireRole("vendor"), validateRequest(orderListSchema, "q
 router.get("/:orderId", validateRequest(orderIdSchema, "params"), getOrderById);
 
 router.patch("/:orderId/status", requireRole("vendor"), validateRequest(orderIdSchema, "params"), validateRequest(orderStatusSchema), updateOrderStatus);
+router.patch("/:orderId/cancel", requireRole("student"), validateRequest(orderIdSchema, "params"), cancelMyOrder);
 
 export default router;
