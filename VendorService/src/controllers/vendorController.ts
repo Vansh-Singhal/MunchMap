@@ -88,7 +88,7 @@ export const updateVendor = async (
     const vendor = await VendorDB.findOneAndUpdate(
       { _id: req.params.vendorId, user: req.vendorUserId },
       { $set: req.body },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) return handleError(res, "Owned outlet not found", 404);
     return res.status(200).json({ success: true, message: "Vendor updated successfully", vendor });
@@ -105,7 +105,7 @@ const setVendorActivation = async (
     const vendor = await VendorDB.findOneAndUpdate(
       { _id: req.params.vendorId, user: req.vendorUserId },
       { $set: isActive ? { isActive: true } : { isActive: false, isOpen: false } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) return handleError(res, "Owned outlet not found", 404);
     return res.status(200).json({ success: true, message: `Vendor ${isActive ? "activated" : "deactivated"} successfully`, vendor });
@@ -129,7 +129,7 @@ export const updateVendorStatus = async (
       { _id: req.params.vendorId, user: req.vendorUserId,
         ...(req.body.isOpen ? { isActive: true } : {}) },
       { $set: { isOpen: req.body.isOpen } },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) {
       const ownedOutlet = await VendorDB.findOne({ _id: req.params.vendorId, user: req.vendorUserId }).select("isActive");
