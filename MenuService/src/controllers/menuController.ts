@@ -20,7 +20,9 @@ export const createMenuItem = async (
 ): Promise<Response> => {
   try {
     const outlet = await ownedOutlet(req);
-    const menu = await MenuDB.create({ ...itemDetails(req.body), vendor: outlet._id, isListed: false, isAvailable: true });
+    const menu = await new MenuDB({
+      ...itemDetails(req.body), vendor: outlet._id, isListed: false, isAvailable: true,
+    }).save();
     return res.status(201).json({ success: true, message: "Menu item created successfully", menu });
   } catch (error: unknown) {
     return handleMenuError(res, error);
