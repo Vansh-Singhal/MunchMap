@@ -19,7 +19,7 @@
     "@types/express": "^5.0.5",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^24.9.2",
-    "mongodb-memory-server-core": "^10.4.3",
+    "mongodb-memory-server-core": "^12.1.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3"
   },
@@ -31,5 +31,10 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.6",
     "zod": "^4.6.5"
+  },
+  "config": {
+    "mongodbMemoryServer": {
+      "version": "7.0.24"
+    }
   }
 }
