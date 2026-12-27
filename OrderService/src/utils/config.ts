@@ -26,3 +26,10 @@ const getServiceUrl = (name: string): string => {
 
 export const getVendorServiceUrl = (): string => getServiceUrl("VENDOR_SERVICE_URL");
 export const getMenuServiceUrl = (): string => getServiceUrl("MENU_SERVICE_URL");
+
+export const getRabbitMqUrl = (): string => {
+  const value = process.env.RABBITMQ_URL;
+  if (!value) throw new Error("RABBITMQ_URL is required");
+  if (!["amqp:", "amqps:"].includes(new URL(value).protocol)) throw new Error("Invalid RABBITMQ_URL");
+  return value;
+};
