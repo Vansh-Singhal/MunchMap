@@ -30,7 +30,9 @@ flowchart TD
     Gateway -->|Implemented REST delegation| Vendor[VendorService]
     Gateway -->|Implemented REST delegation| Menu[MenuService]
     Menu -->|Ownership and visibility HTTP lookups| Vendor
-    Client -->|Available REST API| Order[OrderService]
+    Gateway -->|Implemented REST delegation| Order[OrderService]
+    Order -->|Outlet lookups| Vendor
+    Order -->|Item and price lookups| Menu
     User --> Mongo[(Shared MongoDB instance)]
     Vendor --> Mongo
     Menu --> Mongo
@@ -38,7 +40,7 @@ flowchart TD
     Payment[PaymentService - placeholder]
 ```
 
-User/auth/admin, vendor, and menu operations are exposed through GraphQL. OrderService has REST endpoints but no gateway module yet. The client arrows describe API access, not an existing frontend. The gateway uses REST adapters, not Apollo Federation.
+User/auth/admin, vendor, menu, and order operations are exposed through GraphQL. The client arrows describe API access, not an existing frontend. The gateway uses REST adapters, not Apollo Federation.
 
 ## 2. Domain service layout: follow STRICTLY
 
@@ -96,6 +98,7 @@ Gateway/src/
       admin.schema.ts
       vendor.schema.ts
       menu.schema.ts
+      order.schema.ts
       index.ts
     resolvers/
       auth.resolver.ts
@@ -103,6 +106,7 @@ Gateway/src/
       admin.resolver.ts
       vendor.resolver.ts
       menu.resolver.ts
+      order.resolver.ts
       index.ts
     loaders/
       auth.api.ts
@@ -110,6 +114,7 @@ Gateway/src/
       admin.api.ts
       vendor.api.ts
       menu.api.ts
+      order.api.ts
     utils/
       buildCookieHeader.ts
       handleError.ts
@@ -117,6 +122,7 @@ Gateway/src/
     user.types.ts
     vendor.types.ts
     menu.types.ts
+    order.types.ts
     apiError.types.ts
   utils/
     context.ts
@@ -205,15 +211,15 @@ Keep runtime values in environment configuration and existing configuration modu
 
 Each service owns its dependency manifest, lockfile, compiler configuration, and Dockerfile. Container orchestration belongs in root `docker-compose.yaml`. Do not assume a root npm workspace exists. Redis and RabbitMQ files are empty placeholders; using either requires an agreed integration rather than treating them as operational dependencies.
 
-Gateway, UserService, VendorService, and MenuService expose `typecheck` (`tsc --noEmit`), runnable with `npm --prefix <Service> run typecheck` or `pnpm --dir <Service> typecheck`. Dependency installation remains `npm ci` using the existing npm lockfiles. Their local `pnpm-workspace.yaml` files disable automatic dependency replacement before script execution; they do not create a shared root workspace. Add explicit portable exported types when necessary, rather than weakening compiler settings.
+Gateway, UserService, VendorService, MenuService, and OrderService expose `typecheck` (`tsc --noEmit`), runnable with `npm --prefix <Service> run typecheck` or `pnpm --dir <Service> typecheck`. Dependency installation remains `npm ci` using the existing npm lockfiles. Their local `pnpm-workspace.yaml` files disable automatic dependency replacement before script execution; they do not create a shared root workspace. Add explicit portable exported types when necessary, rather than weakening compiler settings.
 
-UserService, VendorService, and MenuService use two-stage Node 22 images, production-only runtime dependencies, and a non-root runtime user. Gateway also uses Node 22 to satisfy Apollo's runtime requirements. Root Compose is currently for local development: VendorService is published at `localhost:3001` (container port 3000), UserService at `localhost:3002`, MenuService at `localhost:3003`, and Gateway at `localhost:3000`. Gateway receives all three internal service base URLs; MenuService receives the VendorService base URL for outlet lookups. Compose uses ordinary startup dependencies without health checks or readiness conditions; container startup order does not guarantee database or API readiness. UserService, VendorService, and MenuService share a development-only JWT key fallback so local startup needs no extra environment setup; `JWT_KEY` can override it. Production configuration and hardening are deferred until explicitly requested by the user. Never commit a real signing key.
+UserService, VendorService, MenuService, and OrderService use two-stage Node 22 images, production-only runtime dependencies, and a non-root runtime user. Gateway also uses Node 22 to satisfy Apollo's runtime requirements. Root Compose is currently for local development: VendorService is published at `localhost:3001` (container port 3000), UserService at `localhost:3002`, MenuService at `localhost:3003`, OrderService at `localhost:3004`, and Gateway at `localhost:3000`. Gateway receives all four internal service base URLs; MenuService receives the VendorService base URL for outlet lookups; OrderService receives the VendorService and MenuService base URLs. Compose uses ordinary startup dependencies without health checks or readiness conditions; container startup order does not guarantee database or API readiness. UserService, VendorService, MenuService, and OrderService share a development-only JWT key fallback so local startup needs no extra environment setup; `JWT_KEY` can override it. Production configuration and hardening are deferred until explicitly requested by the user. Never commit a real signing key.
 
 ### Verification and documentation
 
 For code changes, run the affected implemented service's `npm run build` and relevant checks for the behavior changed. Gateway contract changes need validation on both sides of the HTTP boundary. Report pre-existing failures and unavailable checks accurately; do not weaken compiler rules or claim unperformed verification.
 
-`UserService`, `VendorService`, and `MenuService` have Node's built-in test runner and focused MongoDB integration tests under `tests/`; `npm test` builds the service and runs them against a temporary MongoDB process using `mongodb-memory-server-core`. Gateway's `npm test` builds it and tests account, vendor, and menu GraphQL-to-HTTP contracts against a local HTTP test server, including cookie forwarding, pagination, errors, and public field visibility. OrderService does not currently have substantive automated tests. ESLint, Prettier, and a CI pipeline are not configured. Keep project-purpose content in `Readme.md`, and architecture, code placement, and contributor rules in this file. Root `AGENTS.md` directs agents to this document.
+`UserService`, `VendorService`, `MenuService`, and `OrderService` have Node's built-in test runner and focused MongoDB integration tests under `tests/`; `npm test` builds the service and runs them against a temporary MongoDB process using `mongodb-memory-server-core`. Gateway's `npm test` builds it and tests account, vendor, menu, and order GraphQL-to-HTTP contracts against a local HTTP test server, including cookie forwarding, pagination, errors, and public field visibility. ESLint, Prettier, and a CI pipeline are not configured. Keep project-purpose content in `Readme.md`, and architecture, code placement, and contributor rules in this file. Root `AGENTS.md` directs agents to this document.
 
 ### UserService-specific rules
 
@@ -273,7 +279,7 @@ Creation requires `outletName` and `location`; `campus`, `openingHours`, `descri
 - VendorService requests time out after five seconds. Upstream authorization/not-found responses retain 401/403/404; network errors, timeouts, malformed payloads, and upstream server failures return 503 without exposing credentials or internal upstream errors. Ownership and public visibility are checked per request, without a distributed transaction; simultaneous changes across services can race.
 - `MONGO_URI` takes precedence, explicit database selection defaults to `menudb`, and startup requires `JWT_KEY` and `VENDOR_SERVICE_URL` (including `/api/vendor`) before awaiting MongoDB and listening. Export `createApp` for tests. Keep the development CORS convention consistent with the other services.
 - Gateway menu adapters use `MENU_SERVICE_URL` including `/api/menu`, five-second timeouts, existing cookie/error helpers, shared GraphQL `ValidationError`, and nullable payload/metadata fields on failures. Gateway owns no menu pricing or visibility rules.
-- This replaces the prototype account-ID association and rupee persistence shape. No automatic migration or destructive cleanup of legacy menu records is performed. Existing prototype data needs an explicitly agreed migration before reuse. OrderService is not integrated and still needs its own trusted pricing/availability checks in a later milestone.
+- This replaces the prototype account-ID association and rupee persistence shape. No automatic migration or destructive cleanup of legacy menu records is performed. Existing prototype data needs an explicitly agreed migration before reuse.
 
 #### Menu REST endpoints
 
@@ -290,34 +296,57 @@ All paths are relative to `/api/menu`:
 | `PATCH /:menuId/listing` | Owning vendor | Set `isListed`; availability unchanged |
 | `PATCH /:menuId/availability` | Owning vendor | Set `isAvailable`; listing unchanged |
 
+### OrderService-specific rules
+
+- Only students place orders. The request contains `vendorId` (outlet document ID) and 1 to 50 distinct items with `menuItemId` and `quantity`; Zod schemas live in `types/orderBody.ts`. Prices, names, totals, and status are never accepted from the client.
+- Placement checks VendorService for an active, open outlet and MenuService for each listed item, its outlet, price, and availability. These lookups are anonymous, time out after five seconds, and fail closed with 503. Transport lives in `utils/serviceApi.ts`, `utils/vendorApi.ts`, and `utils/menuApi.ts`; decisions stay in the controller. Outlets and prices can change between the lookup and the save because no distributed transaction is used.
+- Orders embed item snapshots. Money persists as integer `pricePaise` and `totalPaise`; responses return rupee `price` and `totalPrice` with `currency: "INR"` through model serialization.
+- `orderNumber` is unique across all outlets. `dailyNumber` restarts at 1 for each outlet at midnight India time, and `orderDate` stores that India calendar date. Both use atomic counters in the `counters` collection; a failed save can leave a gap.
+- Students see their own orders, vendors see orders for the outlet resolved through VendorService `GET /me`, and admins can read all orders but not change them. Orders outside the viewer's access return 404.
+- Status changes filter atomically by order, owner, and allowed current status; a conflicting change returns 409. Vendors accept, complete, or cancel. Students cancel only before acceptance. `confirmed` is reserved for future payment integration and no endpoint sets it.
+- Startup requires `JWT_KEY`, `VENDOR_SERVICE_URL`, and `MENU_SERVICE_URL`, then awaits MongoDB before listening. `MONGO_DB_NAME` defaults to `orderdb`. Prototype order records are not migrated.
+- The gateway allows 15 seconds for order placement because it depends on nested service lookups; other order calls keep the five-second timeout.
+
+#### Order REST endpoints
+
+All paths are relative to `/api/orders`:
+
+| Method and path | Access | Purpose |
+| --- | --- | --- |
+| `POST /` | Student | Place an order |
+| `GET /?offset=0&limit=10` | Admin | List all orders, newest first |
+| `GET /me?offset=0&limit=10` | Student | List own orders, newest first |
+| `GET /outlet?offset=0&limit=10` | Vendor | List orders for own outlet, newest first |
+| `GET /:orderId` | Owning student, owning outlet, or admin | Retrieve one order |
+| `PATCH /:orderId/status` | Owning vendor | Set `accepted`, `completed`, or `cancelled` |
+| `PATCH /:orderId/cancel` | Owning student | Cancel a pending or confirmed order |
+
 ## 5. Persistence and domain behavior
 
 Compose runs a shared MongoDB instance with persistent `mongo_data` storage. Default logical databases are `userdb` for user, `vendordb` for vendor, `menudb` for menu, and `orderdb` for orders. These settings do not authorize cross-domain database access.
 
-Models relate records through ObjectIds: vendors associate with users, menus have a vendor field, and orders record user/vendor IDs and embedded item snapshots. MenuService resolves outlet ownership and public visibility through VendorService HTTP endpoints. Order references are not yet checked through cross-service lookups; no cross-service Mongoose population is used.
+Models relate records through ObjectIds: vendors associate with users, menus have a vendor field, and orders record user/vendor IDs and embedded item snapshots. MenuService resolves outlet ownership and public visibility through VendorService HTTP endpoints. OrderService checks outlets and menu items over HTTP when an order is placed; no cross-service Mongoose population is used.
 
 The current order transitions are:
 
 ```mermaid
 stateDiagram-v2
     [*] --> pending: Create
-    pending --> confirmed: Confirmation endpoint
-    confirmed --> accepted: Status update
-    confirmed --> cancelled: Status update
-    accepted --> completed: Status update
-    accepted --> cancelled: Status update
+    pending --> accepted: Vendor
+    pending --> cancelled: Student or vendor
+    pending --> confirmed: Reserved for payments
+    confirmed --> accepted: Vendor
+    confirmed --> cancelled: Student or vendor
+    accepted --> completed: Vendor
+    accepted --> cancelled: Vendor
 ```
 
 Transition enforcement belongs in `OrderService/src/controllers/orderController.ts`; allowed persisted statuses belong in `OrderService/src/models/Order.ts`. Do not introduce new transition semantics in gateway resolvers. Changes to payment confirmation, cancellation rules, numbering scope, or timezone require clarification when the task does not define them.
 
 ## 6. Existing limitations: do not mistake these for architectural rules
 
-- Order-creation interfaces differ from the actual ordered-item shape. Resolve contract changes deliberately across their consumers.
-- Vendor and menu write routes require vendor authentication and ownership. Several order operations still lack ownership checks.
-- Order totals currently use caller-supplied prices, confirmation has no payment verification, and daily order numbering is not atomic. These are correctness gaps, not endorsed practices.
-- OrderService connection code ignores the `MONGO_URI` supplied by Compose; UserService, VendorService, and MenuService honor it. Compose supplies their shared JWT key, but OrderService configuration remains incomplete.
-- Gateway, UserService, VendorService, and MenuService use Node 22 images; OrderService runtime images remain inconsistent.
-- OrderService does not await database initialization before listening; UserService, VendorService, and MenuService do. Services use wildcard credentialed CORS; VendorService retains it by explicit user instruction for now. Secure-cookie behavior needs suitable environment configuration.
+- Orders can be accepted without payment because payment processing does not exist yet.
+- Services use wildcard credentialed CORS; VendorService retains it by explicit user instruction for now. Secure-cookie behavior needs suitable environment configuration.
 - `npm start` uses `ts-node`; implemented Dockerfiles build and run `dist/index.js`. Development/production script and Docker separation remain existing TODOs.
 - `PaymentService` has no application code or build script and is absent from Compose. Do not infer a provider, webhook contract, or payment workflow from the placeholder.
 
