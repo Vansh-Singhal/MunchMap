@@ -86,7 +86,7 @@ const updateOwnedItem = async (
   try {
     const outlet = await ownedOutlet(req);
     const menu = await MenuDB.findOneAndUpdate(
-      { _id: req.params.menuId, vendor: outlet._id }, { $set: changes }, { new: true, runValidators: true }
+      { _id: req.params.menuId, vendor: outlet._id }, { $set: changes }, { returnDocument: "after", runValidators: true }
     );
     if (!menu) return handleError(res, "Owned menu item not found", 404);
     return res.status(200).json({ success: true, message: "Menu item updated successfully", menu });
