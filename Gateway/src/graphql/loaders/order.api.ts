@@ -1,5 +1,5 @@
 import axios from "axios";
-import { GQLContext } from "../../utils/context";
+import { GQLContext, RequestIdentity } from "../../utils/context";
 import { CreateOrderInput, OrderListResponse, OrderPaginationInput, OrderResponse,
   UpdateOrderStatusInput } from "../../types/order.types";
 import { buildCookieHeader } from "../utils/buildCookieHeader";
@@ -10,7 +10,7 @@ const orderServiceUrl = (): string => {
   if (!url) throw new Error("ORDER_SERVICE_URL is required");
   return url.replace(/\/$/, "");
 };
-const requestOptions = (ctx: GQLContext) => ({
+const requestOptions = (ctx: RequestIdentity) => ({
   headers: { Cookie: buildCookieHeader(ctx.cookies) }, withCredentials: true, timeout: 5000,
 });
 const getList = async (path: string, input: OrderPaginationInput | undefined, ctx: GQLContext): Promise<OrderListResponse> => {
@@ -31,7 +31,7 @@ export default {
       return (await axios.post<OrderResponse>(orderServiceUrl(), input, { ...requestOptions(ctx), timeout: 15000 })).data;
     } catch (error: unknown) { return handleError(error); }
   },
-  getOrderById: async (orderId: string, ctx: GQLContext): Promise<OrderResponse> => {
+  getOrderById: async (orderId: string, ctx: RequestIdentity): Promise<OrderResponse> => {
     try {
       return (await axios.get<OrderResponse>(`${orderServiceUrl()}/${encodeURIComponent(orderId)}`, requestOptions(ctx))).data;
     } catch (error: unknown) { return handleError(error); }

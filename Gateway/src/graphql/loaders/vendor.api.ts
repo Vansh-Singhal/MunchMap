@@ -1,5 +1,5 @@
 import axios from "axios";
-import { GQLContext } from "../../utils/context";
+import { GQLContext, RequestIdentity } from "../../utils/context";
 import {
   CreateVendorInput, UpdateVendorDetailsInput, VendorPaginationInput,
   VendorResponse, VendorListResponse,
@@ -13,7 +13,7 @@ const vendorServiceUrl = (): string => {
   return url.replace(/\/$/, "");
 };
 
-const requestOptions = (ctx: GQLContext) => ({
+const requestOptions = (ctx: RequestIdentity) => ({
   headers: { Cookie: buildCookieHeader(ctx.cookies) },
   withCredentials: true,
   timeout: 5000,
@@ -29,7 +29,7 @@ export default {
     }
   },
 
-  getMe: async (ctx: GQLContext): Promise<VendorResponse> => {
+  getMe: async (ctx: RequestIdentity): Promise<VendorResponse> => {
     try {
       const res = await axios.get<VendorResponse>(`${vendorServiceUrl()}/me`, requestOptions(ctx));
       return res.data;

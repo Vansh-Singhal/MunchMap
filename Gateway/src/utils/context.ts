@@ -9,6 +9,8 @@ export interface GQLContext {
   headers: IncomingHttpHeaders;
 }
 
+export type RequestIdentity = Pick<GQLContext, "cookies">;
+
 export const buildContext = async ({
   req,
   res,
