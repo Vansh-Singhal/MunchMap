@@ -1,56 +1,49 @@
 import { Response } from "express";
-import OrderDB, { Order, OrderItem } from "../models/Order";
+import OrderDB, { Order } from "../models/Order";
+import { nextSequence } from "../models/Counter";
 import { OrderAuthRequest } from "../types/authRequest";
-import { handleOrderError } from "../utils/handleError";
+import { CreateOrderBody } from "../types/orderBody";
+import { handleError, handleOrderError } from "../utils/handleError";
+import { fetchMenuItem } from "../utils/menuApi";
+import { indiaDate } from "../utils/orderDate";
+import { fetchPublicOutlet } from "../utils/vendorApi";
 
 
-// Create a new order
 export const createOrder = async (
-  req: OrderAuthRequest<Record<string, string>, { vendor: string; items: OrderItem[] }>,
-  res: Response
+  req: OrderAuthRequest<Record<string, string>, CreateOrderBody>, res: Response
 ): Promise<Response> => {
   try {
-    const { vendor, items } = req.body;
-    if (!req.userId)
-      return res.status(401).json({ success: false, message: "Unauthorized" });
+    const { vendorId, items } = req.body;
+    const outlet = await fetchPublicOutlet(vendorId);
+    if (!outlet.isActive) return handleError(res, "Outlet not found", 404);
+    if (!outlet.isOpen) return handleError(res, "Outlet is closed", 409);
 
-    const totalPrice = items.reduce(
-      (sum: number, item: OrderItem) => sum + (item.price || 0) * item.quantity,
-      0
-    );
+    const menuItems = await Promise.all(items.map(async ({ menuItemId, quantity }) =>
+      ({ ...await fetchMenuItem(menuItemId), quantity })));
+    if (menuItems.some((item) => item.vendor !== vendorId)) {
+      return handleError(res, "All items must belong to the selected outlet", 400);
+    }
+    const unavailable = menuItems.filter((item) => !item.isAvailable);
+    if (unavailable.length) {
+      return handleError(res, `Currently unavailable: ${unavailable.map((item) => item.name).join(", ")}`, 409);
+    }
 
-    // Get today’s range for resetting order count daily
-    const today = new Date();
-    const startOfDay = new Date(today.setHours(0, 0, 0, 0));
-    const endOfDay = new Date(today.setHours(23, 59, 59, 999));
+    const orderItems = menuItems.map(({ _id, name, pricePaise, quantity }) =>
+      ({ menuItemId: _id, name, pricePaise, quantity }));
+    const totalPaise = orderItems.reduce((sum, item) => sum + item.pricePaise * item.quantity, 0);
+    if (!Number.isSafeInteger(totalPaise)) return handleError(res, "Order total is too large", 400);
 
-    // Find the latest orderNumber for today
-    const lastOrderToday = await OrderDB.findOne({
-      createdAt: { $gte: startOfDay, $lte: endOfDay },
-    })
-      .sort({ orderNumber: -1 })
-      .limit(1);
-
-    const nextOrderNumber = lastOrderToday ? lastOrderToday.orderNumber + 1 : 1;
-
-    const newOrder = new OrderDB({
-      orderNumber: nextOrderNumber,
-      user: req.userId,
-      vendor,
-      items,
-      totalPrice,
-      status: "pending",
+    const orderDate = indiaDate();
+    const [orderNumber, dailyNumber] = await Promise.all([
+      nextSequence("orders"), nextSequence(`outlet:${vendorId}:${orderDate}`),
+    ]);
+    const order = await OrderDB.create({
+      orderNumber, dailyNumber, orderDate, user: req.userId, vendor: vendorId,
+      items: orderItems, totalPaise, status: "pending",
     });
-
-    const savedOrder: Order = await newOrder.save();
-
-    return res.status(201).json({
-      success: true,
-      message: "Order created successfully",
-      order: savedOrder,
-    });
-  } catch (err: unknown) {
-    return handleOrderError(res, err);
+    return res.status(201).json({ success: true, message: "Order created successfully", order });
+  } catch (error: unknown) {
+    return handleOrderError(res, error);
   }
 };
 

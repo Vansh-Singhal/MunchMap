@@ -1,47 +1,68 @@
 import { Schema, model, Types } from "mongoose";
 
+export const orderStatuses = ["pending", "confirmed", "accepted", "completed", "cancelled"] as const;
+export type OrderStatus = typeof orderStatuses[number];
+
 export interface OrderItem {
   menuItemId: Types.ObjectId;
   name: string;
-  price: number;
+  pricePaise: number;
   quantity: number;
 }
 
 export interface Order {
   _id: Types.ObjectId;
   orderNumber: number;
+  dailyNumber: number;
+  orderDate: string;
   user: Types.ObjectId;
   vendor: Types.ObjectId;
   items: OrderItem[];
-  totalPrice: number;
-  status: "pending" | "accepted" | "completed" | "cancelled" | "confirmed";
+  totalPaise: number;
+  status: OrderStatus;
   createdAt: Date;
   updatedAt: Date;
 }
 
-const OrderSchema = new Schema<Order>(
-  {
-    orderNumber: { type: Number, required: true },
-    user: { type: Schema.Types.ObjectId, required: true },
-    vendor: { type: Schema.Types.ObjectId, required: true },
-    items: [
-      {
-        menuItemId: { type: Schema.Types.ObjectId, required: true },
-        name: String,
-        price: Number,
-        quantity: { type: Number, required: true, min: 1 },
-      },
-    ],
-    totalPrice: { type: Number, required: true },
-    status: {
-      type: String,
-      enum: ["pending", "accepted", "completed", "cancelled", "confirmed"],
-      default: "pending",
+const paise = { type: Number, required: true, min: 0, validate: Number.isSafeInteger };
+
+const OrderItemSchema = new Schema<OrderItem>({
+  menuItemId: { type: Schema.Types.ObjectId, required: true },
+  name: { type: String, required: true },
+  pricePaise: paise,
+  quantity: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
+}, {
+  _id: false,
+  toJSON: {
+    transform: (_doc, result) => {
+      const { pricePaise, ...item } = result;
+      return { ...item, price: pricePaise / 100 };
     },
   },
-  { timestamps: true }
-);
+});
 
+const OrderSchema = new Schema<Order>({
+  orderNumber: { type: Number, required: true, unique: true, immutable: true },
+  dailyNumber: { type: Number, required: true, immutable: true },
+  orderDate: { type: String, required: true, immutable: true },
+  user: { type: Schema.Types.ObjectId, required: true, immutable: true },
+  vendor: { type: Schema.Types.ObjectId, required: true, immutable: true },
+  items: { type: [OrderItemSchema], required: true },
+  totalPaise: paise,
+  status: { type: String, enum: orderStatuses, default: "pending", required: true },
+}, {
+  timestamps: true,
+  toJSON: {
+    transform: (_doc, result) => {
+      const { totalPaise, __v: _version, ...order } = result;
+      return { ...order, totalPrice: totalPaise / 100, currency: "INR" };
+    },
+  },
+});
+
+OrderSchema.index({ vendor: 1, orderDate: 1, dailyNumber: 1 }, { unique: true });
+OrderSchema.index({ user: 1, _id: -1 });
+OrderSchema.index({ vendor: 1, _id: -1 });
 
 const OrderDB = model<Order>("Order", OrderSchema);
 export default OrderDB;
