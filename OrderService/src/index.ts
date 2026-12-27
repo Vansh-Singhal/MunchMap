@@ -1,29 +1,35 @@
-import express from "express";
+import express, { Express } from "express";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 import cors from "cors";
 dotenv.config();
 
-const app = express();
 import { getPort } from "./utils/config";
 import connectDB from "./config/dbconfig";
-
 import router from "./routes/orderRouter";
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use(cookieParser());
-
-const corsOption = {
-  origin: "*",
-  credentials: true,
+export const createApp = (): Express => {
+  const app = express();
+  app.use(cors({ origin: "*", credentials: true }));
+  app.use(express.json());
+  app.use(express.urlencoded({ extended: true }));
+  app.use(cookieParser());
+  app.use("/api/orders", router);
+  return app;
 };
-app.use(cors(corsOption));
 
-app.use("/api/orders/", router);
+const start = async (): Promise<void> => {
+  const port = getPort();
+  if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
+  await connectDB();
+  createApp().listen(port, () => {
+    console.log(`Order service is running on port ${port}`);
+  });
+};
 
-connectDB();
-
-app.listen(getPort(), () => {
-  console.log(`Order service is running on port ${getPort()}`);
-});
+if (require.main === module) {
+  start().catch((error: unknown) => {
+    console.error("Order service startup failed", error instanceof Error ? error.name : "Unknown error");
+    process.exitCode = 1;
+  });
+}
