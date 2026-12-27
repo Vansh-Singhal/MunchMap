@@ -1,7 +1,7 @@
 import { Response } from "express";
 import OrderDB, { Order, OrderItem } from "../models/Order";
 import { OrderAuthRequest } from "../types/authRequest";
-import { handleError } from "../utils/handleError";
+import { handleOrderError } from "../utils/handleError";
 
 
 // Create a new order
@@ -50,8 +50,7 @@ export const createOrder = async (
       order: savedOrder,
     });
   } catch (err: unknown) {
-    if (err instanceof Error) return handleError(res, err.message);
-    return handleError(res);
+    return handleOrderError(res, err);
   }
 };
 
@@ -77,8 +76,7 @@ export const getOrderById = async (
       order,
     });
   } catch (err: unknown) {
-    if (err instanceof Error) return handleError(res, err.message);
-    return handleError(res);
+    return handleOrderError(res, err);
   }
 };
 
@@ -98,8 +96,7 @@ export const getOrdersByUser = async (
       orders,
     });
   } catch (err: unknown) {
-    if (err instanceof Error) return handleError(res, err.message);
-    return handleError(res);
+    return handleOrderError(res, err);
   }
 };
 
@@ -120,8 +117,7 @@ export const getOrdersByVendor = async (
       orders,
     });
   } catch (err: unknown) {
-    if (err instanceof Error) return handleError(res, err.message);
-    return handleError(res);
+    return handleOrderError(res, err);
   }
 };
 
@@ -174,8 +170,7 @@ export const updateOrderStatus = async (
       order,
     });
   } catch (err: unknown) {
-    if (err instanceof Error) return handleError(res, err.message);
-    return handleError(res);
+    return handleOrderError(res, err);
   }
 };
 
@@ -193,8 +188,7 @@ export const getAllOrders = async (
       orders,
     });
   } catch (err: unknown) {
-    if (err instanceof Error) return handleError(res, err.message);
-    return handleError(res);
+    return handleOrderError(res, err);
   }
 };
 
@@ -217,7 +211,6 @@ export const updateToConfirmed = async (
 
     return res.status(200).json({ success: true, message: "Status updated to confirmed", order });
   } catch (err: unknown) {
-    if (err instanceof Error) return handleError(res, err.message);
-    return handleError(res);
+    return handleOrderError(res, err);
   }
 };
