@@ -80,9 +80,13 @@ services:
       MONGO_URI: mongodb://admin:admin@mongo-db:27017/orderdb?authSource=admin
       MONGO_DB_NAME: orderdb
       JWT_KEY: ${JWT_KEY:-munchmap-local-development-key}
+      VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
+      MENU_SERVICE_URL: http://menu:3000/api/menu
     
     depends_on:
       - mongo-db
+      - vendor
+      - menu
 
   gateway:
     build:
@@ -98,11 +102,13 @@ services:
       USER_SERVICE_URL: http://user:3000/api
       VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
       MENU_SERVICE_URL: http://menu:3000/api/menu
+      ORDER_SERVICE_URL: http://order:3000/api/orders
 
     depends_on:
       - user
       - vendor
       - menu
+      - order
 
 
 volumes:
