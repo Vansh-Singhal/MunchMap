@@ -10,6 +10,14 @@ services:
     volumes:
       - mongo_data:/data/db
 
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    container_name: rabbitmq
+
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin
+
   user:
     build: 
       context: ./UserService
@@ -82,9 +90,11 @@ services:
       JWT_KEY: ${JWT_KEY:-munchmap-local-development-key}
       VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
       MENU_SERVICE_URL: http://menu:3000/api/menu
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
     
     depends_on:
       - mongo-db
+      - rabbitmq
       - vendor
       - menu
 
