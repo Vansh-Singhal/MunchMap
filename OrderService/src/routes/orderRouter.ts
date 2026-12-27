@@ -6,7 +6,6 @@ import {
   getMyOrders,
   getOutletOrders,
   updateOrderStatus,
-  updateToConfirmed
 } from "../controllers/orderController";
 import { protect, requireRole } from "../middlewares/authMiddleware";
 import { validateRequest } from "../middlewares/validateRequest";
@@ -23,9 +22,5 @@ router.get("/outlet", requireRole("vendor"), validateRequest(orderListSchema, "q
 router.get("/:orderId", validateRequest(orderIdSchema, "params"), getOrderById);
 
 router.patch("/:orderId/status", requireRole("vendor"), validateRequest(orderIdSchema, "params"), validateRequest(orderStatusSchema), updateOrderStatus);
-
-// Update order status from pending to confirmed
-// PATCH /order/confirm/orderid
-router.patch("/confirm/:orderId/", updateToConfirmed);
 
 export default router;

@@ -129,26 +129,3 @@ export const getAllOrders = async (_: OrderAuthRequest, res: Response): Promise<
     return handleOrderError(res, error);
   }
 };
-
-export const updateToConfirmed = async (
-  req: OrderAuthRequest<{ orderId: string }>,
-  res: Response
-): Promise<Response> => {
-  try {
-    const { orderId } = req.params;
-
-    const order = await OrderDB.findById(orderId);
-    if (!order) return res.status(404).json({ success: false, message: "Order not found" });
-
-    if (order.status !== "pending") {
-      return res.status(400).json({ success: false, message: "Payment already confirmed or order processed" });
-    }
-
-    order.status = "confirmed";
-    await order.save();
-
-    return res.status(200).json({ success: true, message: "Status updated to confirmed", order });
-  } catch (err: unknown) {
-    return handleOrderError(res, err);
-  }
-};
