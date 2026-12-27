@@ -1,8 +1,8 @@
 import { Response } from "express";
-import OrderDB, { Order } from "../models/Order";
+import OrderDB, { OrderStatus } from "../models/Order";
 import { nextSequence } from "../models/Counter";
 import { OrderAuthRequest } from "../types/authRequest";
-import { CreateOrderBody, OrderListQuery } from "../types/orderBody";
+import { CreateOrderBody, OrderListQuery, UpdateOrderStatusBody } from "../types/orderBody";
 import { handleError, handleOrderError } from "../utils/handleError";
 import { fetchMenuItem } from "../utils/menuApi";
 import { indiaDate } from "../utils/orderDate";
@@ -92,56 +92,33 @@ export const getOutletOrders = async (req: OrderAuthRequest, res: Response): Pro
   }
 };
 
-// Update order status
+const vendorTransitions: Record<UpdateOrderStatusBody["status"], OrderStatus[]> = {
+  accepted: ["pending", "confirmed"],
+  completed: ["accepted"],
+  cancelled: ["pending", "confirmed", "accepted"],
+};
+
+const changeStatus = async (
+  owned: { _id: string; user?: string; vendor?: string }, from: OrderStatus[], to: OrderStatus, res: Response
+): Promise<Response> => {
+  const order = await OrderDB.findOneAndUpdate(
+    { ...owned, status: { $in: from } }, { $set: { status: to } }, { new: true, runValidators: true }
+  );
+  if (order) return res.status(200).json({ success: true, message: `Order ${to}`, order });
+  const current = await OrderDB.findOne(owned).select("status");
+  if (!current) return handleError(res, "Order not found", 404);
+  return handleError(res, `Cannot change status from ${current.status} to ${to}`, 409);
+};
+
 export const updateOrderStatus = async (
-  req: OrderAuthRequest<{ orderId: string }, { status: Order["status"] }>,
-  res: Response
+  req: OrderAuthRequest<{ orderId: string }, UpdateOrderStatusBody>, res: Response
 ): Promise<Response> => {
   try {
-    const { orderId } = req.params;
+    const outlet = await fetchOwnOutlet(req.cookies.token);
     const { status } = req.body;
-
-    const validStatuses: Order["status"][] = [
-      "accepted",
-      "completed",
-      "cancelled",
-      "confirmed",
-    ];
-    if (!validStatuses.includes(status)) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid status value" });
-    }
-
-    const order = await OrderDB.findById(orderId);
-    if (!order)
-      return res
-        .status(404)
-        .json({ success: false, message: "Order not found" });
-
-    // Allowed transitions
-    const allowedTransitions: Record<string, string[]> = {
-      confirmed: ["accepted", "cancelled"],
-      accepted: ["completed", "cancelled"],
-    };
-
-    if (!allowedTransitions[order.status]?.includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: `Cannot change status from ${order.status} to ${status}`,
-      });
-    }
-
-    order.status = status;
-    await order.save();
-
-    return res.status(200).json({
-      success: true,
-      message: `Order status updated to ${status}`,
-      order,
-    });
-  } catch (err: unknown) {
-    return handleOrderError(res, err);
+    return await changeStatus({ _id: req.params.orderId, vendor: outlet._id }, vendorTransitions[status], status, res);
+  } catch (error: unknown) {
+    return handleOrderError(res, error);
   }
 };
 
