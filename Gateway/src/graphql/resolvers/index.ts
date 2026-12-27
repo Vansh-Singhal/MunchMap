@@ -3,6 +3,7 @@ import { authResolvers } from "./auth.resolver";
 import { adminResolvers } from "./admin.resolver";
 import { vendorResolvers } from "./vendor.resolver";
 import { menuResolvers } from "./menu.resolver";
+import { orderResolvers } from "./order.resolver";
 
 export default {
   Query: {
@@ -10,6 +11,7 @@ export default {
     ...adminResolvers.Query,
     ...vendorResolvers.Query,
     ...menuResolvers.Query,
+    ...orderResolvers.Query,
   },
 
   Mutation: {
@@ -18,5 +20,6 @@ export default {
     ...adminResolvers.Mutation,
     ...vendorResolvers.Mutation,
     ...menuResolvers.Mutation,
+    ...orderResolvers.Mutation,
   }
 };

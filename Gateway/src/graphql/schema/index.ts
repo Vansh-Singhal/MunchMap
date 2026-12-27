@@ -4,5 +4,6 @@ import auth from "./auth.schema";
 import admin from "./admin.schema";
 import vendor from "./vendor.schema";
 import menu from "./menu.schema";
+import order from "./order.schema";
 
-export const typeDefs = [base, user, auth, admin, vendor, menu];
+export const typeDefs = [base, user, auth, admin, vendor, menu, order];
