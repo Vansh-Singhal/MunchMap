@@ -7,14 +7,14 @@ import {
   updateOrderStatus,
   updateToConfirmed
 } from "../controllers/orderController";
-import { isVendor, protect } from "../middlewares/authMiddleware";
+import { protect, requireRole } from "../middlewares/authMiddleware";
 
-const router = Router();
+const router: Router = Router();
 router.use(protect);
 
 // Create a new order
 // POST /order/
-router.post("/", createOrder);
+router.post("/", requireRole("student"), createOrder);
 
 // Get order by ID
 // GET /order/orderid
@@ -26,11 +26,11 @@ router.get("/user/:userId", getOrdersByUser);
 
 // Get all orders for a specific vendor
 // GET /order/vendor/vendorid
-router.get("/vendor/:vendorId",isVendor, getOrdersByVendor);
+router.get("/vendor/:vendorId",requireRole("vendor"), getOrdersByVendor);
 
 // Update order status (confirmed, accepted, completed, cancelled)
 // PATCH /order/status/orderid
-router.patch("/status/:orderId/",isVendor , updateOrderStatus);
+router.patch("/status/:orderId/",requireRole("vendor") , updateOrderStatus);
 
 // Update order status from pending to confirmed
 // PATCH /order/confirm/orderid

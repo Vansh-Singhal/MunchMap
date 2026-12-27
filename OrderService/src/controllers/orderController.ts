@@ -1,22 +1,17 @@
-import { Request, Response } from "express";
+import { Response } from "express";
 import OrderDB, { Order, OrderItem } from "../models/Order";
-import { CreateOrderBody } from "../types/createOrderBody";
+import { OrderAuthRequest } from "../types/authRequest";
 import { handleError } from "../utils/handleError";
 
-interface AuthenticatedRequest<P = any, ResBody = any, ReqBody = any, Q = any>
-  extends Request<P, ResBody, ReqBody, Q> {
-  id?: string;
-  role?: "student" | "vendor" | "admin";
-}
 
 // Create a new order
 export const createOrder = async (
-  req: AuthenticatedRequest<CreateOrderBody>,
+  req: OrderAuthRequest<Record<string, string>, { vendor: string; items: OrderItem[] }>,
   res: Response
 ): Promise<Response> => {
   try {
     const { vendor, items } = req.body;
-    if (!req.id)
+    if (!req.userId)
       return res.status(401).json({ success: false, message: "Unauthorized" });
 
     const totalPrice = items.reduce(
@@ -40,7 +35,7 @@ export const createOrder = async (
 
     const newOrder = new OrderDB({
       orderNumber: nextOrderNumber,
-      user: req.id,
+      user: req.userId,
       vendor,
       items,
       totalPrice,
@@ -62,7 +57,7 @@ export const createOrder = async (
 
 // Get order by ID
 export const getOrderById = async (
-  req: AuthenticatedRequest<{ orderId: string }>,
+  req: OrderAuthRequest<{ orderId: string }>,
   res: Response
 ): Promise<Response> => {
   try {
@@ -89,11 +84,11 @@ export const getOrderById = async (
 
 // Get all orders for a specific user
 export const getOrdersByUser = async (
-  req: AuthenticatedRequest,
+  req: OrderAuthRequest,
   res: Response
 ): Promise<Response> => {
   try {
-    const orders: Order[] = await OrderDB.find({ user: req.id }).sort({
+    const orders: Order[] = await OrderDB.find({ user: String(req.userId) }).sort({
       createdAt: -1,
     });
 
@@ -110,7 +105,7 @@ export const getOrdersByUser = async (
 
 // Get all orders for a specific vendor
 export const getOrdersByVendor = async (
-  req: AuthenticatedRequest<{ vendorId: string }>,
+  req: OrderAuthRequest<{ vendorId: string }>,
   res: Response
 ): Promise<Response> => {
   try {
@@ -132,11 +127,7 @@ export const getOrdersByVendor = async (
 
 // Update order status
 export const updateOrderStatus = async (
-  req: AuthenticatedRequest<
-    { orderId: string },
-    {},
-    { status: Order["status"] }
-  >,
+  req: OrderAuthRequest<{ orderId: string }, { status: Order["status"] }>,
   res: Response
 ): Promise<Response> => {
   try {
@@ -190,7 +181,7 @@ export const updateOrderStatus = async (
 
 // Get all orders (admin/debug route)
 export const getAllOrders = async (
-  _: AuthenticatedRequest,
+  _: OrderAuthRequest,
   res: Response
 ): Promise<Response> => {
   try {
@@ -208,7 +199,7 @@ export const getAllOrders = async (
 };
 
 export const updateToConfirmed = async (
-  req: AuthenticatedRequest<{ orderId: string }>,
+  req: OrderAuthRequest<{ orderId: string }>,
   res: Response
 ): Promise<Response> => {
   try {
