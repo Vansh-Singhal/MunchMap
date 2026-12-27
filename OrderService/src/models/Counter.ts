@@ -14,7 +14,7 @@ const CounterDB = model<Counter>("Counter", CounterSchema);
 
 export const nextSequence = async (key: string): Promise<number> => {
   const counter = await CounterDB.findOneAndUpdate(
-    { _id: key }, { $inc: { sequence: 1 } }, { new: true, upsert: true }
+    { _id: key }, { $inc: { sequence: 1 } }, { returnDocument: "after", upsert: true }
   );
   return counter.sequence;
 };

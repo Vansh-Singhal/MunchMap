@@ -105,7 +105,7 @@ const changeStatus = async (
 ): Promise<Response> => {
   const order = await OrderDB.findOneAndUpdate(
     { ...owned, status: { $in: from } }, { $set: { status: to }, $push: { pendingEvents: orderEvent(to) } },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   );
   if (order) {
     void dispatchOrderEvents();
