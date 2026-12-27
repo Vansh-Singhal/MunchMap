@@ -7,6 +7,7 @@ const jwt = require("jsonwebtoken");
 const { MongoMemoryServer } = require("mongodb-memory-server-core");
 const { createApp } = require("../dist/index");
 const Order = require("../dist/models/Order").default;
+const { indiaDate } = require("../dist/utils/orderDate");
 
 process.env.JWT_KEY = "order-integration-test-key";
 const id = () => new mongoose.Types.ObjectId().toString();
@@ -155,4 +156,43 @@ test("orders need an open outlet with available items of its own", async () => {
   }
   assert.equal(await Order.countDocuments(), 0);
   assert.equal(leakedCookie, undefined);
+});
+
+test("simultaneous orders get unique order numbers and per-outlet daily numbers", async () => {
+  const today = "2026-12-27", beforeMidnight = new Date("2026-12-26T18:29:59Z"), midnight = new Date("2026-12-26T18:30:00Z");
+  assert.equal(indiaDate(beforeMidnight), "2026-12-26");
+  assert.equal(indiaDate(midnight), today);
+
+  await mongoose.connection.collection("counters").deleteMany({});
+  const other = { vendorId: otherOutletId, items: [{ menuItemId: otherItemId, quantity: 1 }] };
+  const results = await Promise.all([
+    ...Array.from({ length: 12 }, () => place()), ...Array.from({ length: 5 }, () => place(otherStudent, other)),
+  ]);
+  assert.ok(results.every((result) => result.status === 201));
+  const orders = results.map((result) => result.data.order);
+  const daily = (vendor) => orders.filter((order) => order.vendor === vendor)
+    .map((order) => order.dailyNumber).sort((a, b) => a - b);
+  assert.equal(new Set(orders.map((order) => order.orderNumber)).size, 17);
+  assert.deepEqual(daily(outletId), Array.from({ length: 12 }, (_, index) => index + 1));
+  assert.deepEqual(daily(otherOutletId), [1, 2, 3, 4, 5]);
+});
+
+test("orders are visible only to their student, outlet and admins", async () => {
+  const mine = (await place()).data.order;
+  const theirs = (await place(otherStudent, { vendorId: otherOutletId, items: [{ menuItemId: otherItemId, quantity: 1 }] })).data.order;
+  for (const [auth, status] of [[student, 200], [owner, 200], [admin, 200], [otherStudent, 404], [otherOwner, 404],
+    [token(id(), "vendor"), 404]]) {
+    assert.equal((await request("/" + mine._id, { auth })).status, status);
+  }
+  assert.equal((await request("/invalid", { auth: student })).status, 400);
+  const ids = async (path, auth) => (await request(path, { auth })).data.orders.map((order) => order._id);
+  assert.deepEqual(await ids("/me", student), [mine._id]);
+  assert.deepEqual(await ids("/outlet", otherOwner), [theirs._id]);
+  assert.deepEqual(await ids("/", admin), [theirs._id, mine._id]);
+
+  const page = (await request("/?offset=1&limit=1", { auth: admin })).data;
+  assert.deepEqual([page.total, page.offset, page.limit, page.count, page.orders[0]._id], [2, 1, 1, 1, mine._id]);
+  for (const query of ["limit=0", "offset=-1", "limit=1.5", "other=1"]) {
+    assert.equal((await request("/me?" + query, { auth: student })).status, 400);
+  }
 });
