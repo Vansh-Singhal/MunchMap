@@ -2,10 +2,11 @@ import { Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import { Types } from "mongoose";
 import { VendorAuthRequest } from "../types/authRequest";
+import { isLoginRevoked } from "../utils/loginRevocation";
 
-const authenticate = (
+const authenticate = async (
   req: VendorAuthRequest, res: Response, next: NextFunction, vendorRequired: boolean
-): void => {
+): Promise<void> => {
   const token: unknown = req.cookies?.token;
   if (token === undefined && !vendorRequired) {
     next();
@@ -28,23 +29,26 @@ const authenticate = (
       res.status(401).json({ success: false, message: "Invalid authentication token" });
       return;
     }
+    if (await isLoginRevoked(decoded)) {
+      res.status(401).json({ success: false, message: "Log in again" });
+      return;
+    }
     if (vendorRequired && decoded.role !== "vendor") {
       res.status(403).json({ success: false, message: "Vendor access required" });
       return;
     }
     req.viewerRole = decoded.role;
     if (decoded.role === "vendor") req.vendorUserId = decoded.id;
-    next();
   } catch {
     res.status(401).json({ success: false, message: "Invalid or expired authentication token" });
+    return;
   }
+  next();
 };
 
-export const requireVendor = (req: VendorAuthRequest, res: Response, next: NextFunction): void => {
+export const requireVendor = (req: VendorAuthRequest, res: Response, next: NextFunction): Promise<void> =>
   authenticate(req, res, next, true);
-};
 
 // Anonymous browsing remains available; admin visibility requires a verified JWT.
-export const identifyViewer = (req: VendorAuthRequest, res: Response, next: NextFunction): void => {
+export const identifyViewer = (req: VendorAuthRequest, res: Response, next: NextFunction): Promise<void> =>
   authenticate(req, res, next, false);
-};
