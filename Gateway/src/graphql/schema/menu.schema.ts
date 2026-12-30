@@ -30,6 +30,13 @@ export default `#graphql
     count: Int
     errors: [ValidationError!]
   }
+  type MenuUpdateResponse {
+    success: Boolean!
+    message: String!
+    menuItemId: ID!
+    menu: MenuItem
+    errors: [ValidationError!]
+  }
   input CreateMenuInput {
     name: String!
     price: Float!
@@ -62,5 +69,8 @@ export default `#graphql
     updateMenuItem(input: UpdateMenuInput!): MenuResponse!
     updateMenuListing(input: MenuListingInput!): MenuResponse!
     updateMenuAvailability(input: MenuAvailabilityInput!): MenuResponse!
+  }
+  extend type Subscription {
+    menuUpdated(input: VendorIdInput!): MenuUpdateResponse!
   }
 `;
