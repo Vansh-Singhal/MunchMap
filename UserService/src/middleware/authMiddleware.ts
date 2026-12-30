@@ -1,9 +1,9 @@
-import jwt from "jsonwebtoken";
 import { Response, NextFunction } from "express";
 import { Types } from "mongoose";
 import UserDB from "../models/User";
 import { AuthRequest } from "../types/authRequest";
 import { handleError, handleUserError } from "../utils/handleError";
+import { verifyToken } from "../utils/verifyToken";
 
 export const protect = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   const token: unknown = req.cookies?.token;
@@ -18,7 +18,7 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
   }
   let id: string, issuedAt: number;
   try {
-    const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] });
+    const decoded = verifyToken(token, secret);
     if (typeof decoded === "string" || typeof decoded.id !== "string" ||
         !Types.ObjectId.isValid(decoded.id) ||
         (decoded.role !== "student" && decoded.role !== "vendor" && decoded.role !== "admin")) {

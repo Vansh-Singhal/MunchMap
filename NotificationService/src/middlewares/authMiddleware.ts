@@ -1,9 +1,9 @@
 import { Response, NextFunction } from "express";
-import jwt from "jsonwebtoken";
 import { Types } from "mongoose";
 import { NotificationAuthRequest } from "../types/authRequest";
 import { handleError } from "../utils/handleError";
 import { isLoginRevoked } from "../utils/loginRevocation";
+import { verifyToken } from "../utils/verifyToken";
 
 export const protect = async (req: NotificationAuthRequest, res: Response, next: NextFunction): Promise<void> => {
   const token: unknown = req.cookies?.token;
@@ -17,7 +17,7 @@ export const protect = async (req: NotificationAuthRequest, res: Response, next:
     return;
   }
   try {
-    const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] });
+    const decoded = verifyToken(token, secret);
     if (typeof decoded === "string" || typeof decoded.id !== "string" ||
         !Types.ObjectId.isValid(decoded.id) ||
         (decoded.role !== "student" && decoded.role !== "vendor" && decoded.role !== "admin")) {
