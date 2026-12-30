@@ -3,14 +3,15 @@ import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 dotenv.config();
 
-import { getMenuServiceUrl, getOrderLimit, getPort, getRabbitMqUrl, getVendorServiceUrl } from "./utils/config";
+import { getMenuServiceUrl, getOrderLimit, getPaymentMinutes, getPort, getRabbitMqUrl, getVendorServiceUrl } from "./utils/config";
 import connectDB from "./config/dbconfig";
 import { consumeEvents } from "./config/eventQueue";
 import { connectRabbitMq } from "./config/rabbitmq";
 import { connectRedis } from "./config/redis";
 import OrderDB from "./models/Order";
 import { startOrderEventRetries } from "./utils/orderEvents";
-import { handleRemoval } from "./controllers/eventController";
+import { handleEvent } from "./controllers/eventController";
+import { startOrderExpiry } from "./utils/orderExpiry";
 import router from "./routes/orderRouter";
 
 export const createApp = (): Express => {
@@ -41,14 +42,18 @@ const start = async (): Promise<void> => {
   getMenuServiceUrl();
   getRabbitMqUrl();
   getOrderLimit();
+  getPaymentMinutes();
   connectRedis();
   await connectDB();
   await OrderDB.init();
   await connectRabbitMq();
   startOrderEventRetries();
+  startOrderExpiry();
   await consumeEvents({
-    queue: "order-service.events", handle: handleRemoval,
-    sources: { "munchmap.users": ["user.deleted"], "munchmap.outlets": ["outlet.removed"] },
+    queue: "order-service.events", handle: handleEvent,
+    sources: {
+      "munchmap.users": ["user.deleted"], "munchmap.outlets": ["outlet.removed"], "munchmap.payments": ["payment.succeeded"],
+    },
   });
   createApp().listen(port, () => {
     console.log(`Order service is running on port ${port}`);
