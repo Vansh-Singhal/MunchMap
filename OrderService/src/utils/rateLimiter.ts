@@ -1,5 +1,6 @@
 import { RateLimiterAbstract, RateLimiterMemory, RateLimiterRedis, RateLimiterRes } from "rate-limiter-flexible";
 import { getRedis } from "../config/redis";
+import { errorName, logger } from "./logger";
 
 interface LimitOptions {
   name: string;
@@ -22,7 +23,7 @@ export const useLimit = async (limiter: RateLimiterAbstract, key: string): Promi
     return 0;
   } catch (rejection: unknown) {
     if (rejection instanceof RateLimiterRes) return Math.max(1, Math.ceil(rejection.msBeforeNext / 1000));
-    console.error("Request limit unavailable", rejection instanceof Error ? rejection.name : "Unknown error");
+    logger.error({ reason: errorName(rejection) }, "Request limit unavailable");
     return 0;
   }
 };
