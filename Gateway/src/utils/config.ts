@@ -26,3 +26,5 @@ export const getRequestLimit = (): number => wholeNumber("REQUEST_LIMIT_PER_MINU
 export const queryLimits = { depth: 8, operations: 10, fields: 500, tokens: 1000 };
 
 export const subscriptionsPerConnection = 20;
+
+export const nestedMenuLimit = 10;

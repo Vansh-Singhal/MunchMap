@@ -1,15 +1,19 @@
 import { GraphQLError } from "graphql";
 import { GQLContext, RequestIdentity } from "../../utils/context";
 import { InputWrapper } from "../../types/user.types";
-import { CreateOrderInput, OrderEvent, OrderIdInput, OrderPaginationInput, UpdateOrderStatusInput } from "../../types/order.types";
+import { CreateOrderInput, Order, OrderEvent, OrderIdInput, OrderPaginationInput, UpdateOrderStatusInput } from "../../types/order.types";
 import orderAPI from "../loaders/order.api";
 import vendorAPI from "../loaders/vendor.api";
+import { loadOutlet } from "../utils/outletLoader";
 import { orderPubSub, orderTopic, outletTopic } from "../utils/orderPubSub";
 
 const currentOrder = (event: OrderEvent, _: unknown, ctx: RequestIdentity) =>
   orderAPI.getOrderById(event.orderId, ctx);
 
 export const orderResolvers = {
+  Order: {
+    outlet: ({ vendor }: Order, _: unknown, ctx: RequestIdentity) => loadOutlet(vendor, ctx),
+  },
   Query: {
     getOrderById: (_: unknown, { input }: InputWrapper<OrderIdInput>, ctx: GQLContext) =>
       orderAPI.getOrderById(input.orderId, ctx),

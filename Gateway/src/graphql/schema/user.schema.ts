@@ -9,6 +9,7 @@ export default ` #graphql
         message: String!
         errors: [ValidationError!]
         user: User
+        outlet: Vendor
     }
 
     # ------------------------------------------------------

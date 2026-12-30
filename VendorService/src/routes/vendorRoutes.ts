@@ -3,6 +3,7 @@ import {
   createVendor,
   getVendorByUserId,
   getAllVendors,
+  getVendorBatch,
   updateVendor,
   updateVendorStatus,
   getMyVendor,
@@ -14,7 +15,7 @@ import { requireVendor, identifyViewer } from "../middlewares/authMiddleware";
 import { validateRequest } from "../middlewares/validateRequest";
 import {
   createVendorSchema, updateVendorSchema, vendorStatusSchema,
-  vendorIdSchema, vendorUserIdSchema, vendorListSchema,
+  vendorIdSchema, vendorUserIdSchema, vendorBatchSchema, vendorListSchema,
 } from "../types/createVendorBody";
 
 const router: Router = Router();
@@ -32,6 +33,8 @@ router.get("/user/:userId", identifyViewer, validateRequest(vendorUserIdSchema, 
 // Get all vendors
 // GET /vendor
 router.get("/", identifyViewer, validateRequest(vendorListSchema, "query"), getAllVendors);
+
+router.get("/batch", identifyViewer, validateRequest(vendorBatchSchema, "query"), getVendorBatch);
 
 router.get("/:vendorId", identifyViewer, validateRequest(vendorIdSchema, "params"), getVendorById);
 

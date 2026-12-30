@@ -50,6 +50,17 @@ export default {
     }
   },
 
+  fetchVendorBatch: async (ids: readonly string[], ctx: RequestIdentity): Promise<VendorListResponse> => {
+    try {
+      const res = await axios.get<VendorListResponse>(`${vendorServiceUrl()}/batch`, {
+        ...requestOptions(ctx), params: { ids: ids.join(",") },
+      });
+      return res.data;
+    } catch (error: unknown) {
+      return handleError(error);
+    }
+  },
+
   fetchVendor: async (vendorId: string, ctx: GQLContext): Promise<VendorResponse> => {
     try {
       const res = await axios.get<VendorResponse>(`${vendorServiceUrl()}/${encodeURIComponent(vendorId)}`, requestOptions(ctx));

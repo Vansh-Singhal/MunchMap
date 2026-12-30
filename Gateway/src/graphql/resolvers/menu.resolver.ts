@@ -1,10 +1,14 @@
 import { GQLContext } from "../../utils/context";
 import { InputWrapper } from "../../types/user.types";
-import { CreateMenuInput, MenuIdInput, VendorMenuInput, MenuPaginationInput,
+import { CreateMenuInput, MenuIdInput, MenuItem, VendorMenuInput, MenuPaginationInput,
   UpdateMenuInput, MenuListingInput, MenuAvailabilityInput } from "../../types/menu.types";
 import menuAPI from "../loaders/menu.api";
+import { loadOutlet } from "../utils/outletLoader";
 
 export const menuResolvers = {
+  MenuItem: {
+    outlet: ({ vendor }: MenuItem, _: unknown, ctx: GQLContext) => loadOutlet(vendor, ctx),
+  },
   Query: {
     getMenuItemsByVendor: (_: unknown, { input }: InputWrapper<VendorMenuInput>, ctx: GQLContext) =>
       menuAPI.getMenuItemsByVendor(input, ctx),

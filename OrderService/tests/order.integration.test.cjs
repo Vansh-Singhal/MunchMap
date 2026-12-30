@@ -24,9 +24,9 @@ const owner = token(ownerId, "vendor"), otherOwner = token(otherOwnerId, "vendor
 const admin = token(adminId, "admin");
 
 const outlets = [
-  { _id: outletId, user: ownerId, isActive: true, isOpen: true },
-  { _id: otherOutletId, user: otherOwnerId, isActive: true, isOpen: true },
-  { _id: closedOutletId, user: id(), isActive: true, isOpen: false },
+  { _id: outletId, outletName: "Campus Cafe", user: ownerId, isActive: true, isOpen: true },
+  { _id: otherOutletId, outletName: "Juice Bar", user: otherOwnerId, isActive: true, isOpen: true },
+  { _id: closedOutletId, outletName: "Closed Cafe", user: id(), isActive: true, isOpen: false },
 ];
 const menu = [
   { _id: sandwichId, vendor: outletId, name: "Sandwich", price: 49.99, currency: "INR", isAvailable: true },
@@ -122,6 +122,7 @@ test("orders use menu prices, reject client prices and hide internal fields", as
   assert.equal(order.status, "pending");
   assert.equal(order.user, studentId);
   assert.equal(order.vendor, outletId);
+  assert.equal(order.outletName, "Campus Cafe");
   assert.deepEqual(order.items, [
     { menuItemId: sandwichId, name: "Sandwich", quantity: 2, price: 49.99 },
     { menuItemId: teaId, name: "Tea", quantity: 3, price: 0.29 },

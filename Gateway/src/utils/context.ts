@@ -11,7 +11,7 @@ export interface GQLContext {
   clientAddress?: string;
 }
 
-export type RequestIdentity = Pick<GQLContext, "cookies">;
+export type RequestIdentity = Pick<GQLContext, "cookies"> & { live?: boolean };
 
 export const buildContext = async ({
   req,

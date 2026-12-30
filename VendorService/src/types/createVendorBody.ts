@@ -28,6 +28,11 @@ export const vendorUserIdSchema = z.strictObject({
   userId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid user ID"),
 });
 
+export const vendorBatchSchema = z.strictObject({
+  ids: z.string().transform((ids) => [...new Set(ids.toLowerCase().split(","))])
+    .pipe(z.array(z.string().regex(/^[a-f0-9]{24}$/, "Invalid outlet ID")).max(50, "Request at most 50 outlets")),
+});
+
 const integerQuery = (minimum: number, maximum = Number.MAX_SAFE_INTEGER) => z.string()
   .regex(/^(0|[1-9]\d*)$/, "Expected a nonnegative integer")
   .transform(Number)
@@ -40,4 +45,5 @@ export const vendorListSchema = z.strictObject({
 
 export type CreateVendorBody = z.infer<typeof createVendorSchema>;
 export type UpdateVendorBody = z.infer<typeof updateVendorSchema>;
+export type VendorBatchQuery = z.infer<typeof vendorBatchSchema>;
 export type VendorListQuery = z.infer<typeof vendorListSchema>;

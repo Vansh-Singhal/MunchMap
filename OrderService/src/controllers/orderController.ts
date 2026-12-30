@@ -55,7 +55,7 @@ export const createOrder = async (
       nextSequence("orders"), nextSequence(`outlet:${vendorId}:${orderDate}`),
     ]);
     const order = await OrderDB.create({
-      idempotencyKey, orderNumber, dailyNumber, orderDate, user: req.userId, vendor: vendorId,
+      idempotencyKey, orderNumber, dailyNumber, orderDate, user: req.userId, vendor: vendorId, outletName: outlet.outletName,
       items: orderItems, totalPaise, status: "pending", pendingEvents: [orderEvent("pending")],
     });
     void dispatchOrderEvents();

@@ -25,6 +25,7 @@ export interface Order {
   orderDate: string;
   user: Types.ObjectId;
   vendor: Types.ObjectId;
+  outletName?: string;
   items: OrderItem[];
   totalPaise: number;
   status: OrderStatus;
@@ -64,6 +65,7 @@ const OrderSchema = new Schema<Order>({
   orderDate: { type: String, required: true, immutable: true },
   user: { type: Schema.Types.ObjectId, required: true, immutable: true },
   vendor: { type: Schema.Types.ObjectId, required: true, immutable: true },
+  outletName: { type: String, immutable: true },
   items: { type: [OrderItemSchema], required: true },
   totalPaise: paise,
   status: { type: String, enum: orderStatuses, default: "pending", required: true },
