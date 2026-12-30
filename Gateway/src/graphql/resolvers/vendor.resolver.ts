@@ -1,12 +1,24 @@
 import { InputWrapper } from "../../types/user.types";
 import {
   CreateVendorInput, VendorIdInput, VendorUserIdInput, VendorPaginationInput,
-  UpdateVendorInput, UpdateVendorStatusInput, VendorResponse, VendorListResponse,
+  UpdateVendorInput, UpdateVendorStatusInput, Vendor, VendorResponse, VendorListResponse,
 } from "../../types/vendor.types";
 import { GQLContext } from "../../utils/context";
+import { MenuListResponse, MenuPaginationInput } from "../../types/menu.types";
+import menuAPI from "../loaders/menu.api";
 import vendorAPI from "../loaders/vendor.api";
+import { countNestedMenu } from "../utils/nestedMenus";
 
 export const vendorResolvers = {
+  Vendor: {
+    menuItems: async (
+      { _id }: Vendor, { input }: { input?: MenuPaginationInput }, context: GQLContext
+    ): Promise<MenuListResponse> => {
+      countNestedMenu(context);
+      return menuAPI.getMenuItemsByVendor({ ...input, vendorId: _id }, context);
+    },
+  },
+
   Query: {
     myVendor: async (_: unknown, __: unknown, context: GQLContext): Promise<VendorResponse> => {
       return vendorAPI.getMe(context);

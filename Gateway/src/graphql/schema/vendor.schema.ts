@@ -10,6 +10,7 @@ export default `#graphql
     phone: String
     isOpen: Boolean!
     isActive: Boolean!
+    menuItems(input: MenuPaginationInput): MenuListResponse
     createdAt: String!
     updatedAt: String!
   }

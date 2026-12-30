@@ -6,6 +6,11 @@ import { menuResolvers } from "./menu.resolver";
 import { orderResolvers } from "./order.resolver";
 
 export default {
+  UserResponse: userResolvers.UserResponse,
+  Vendor: vendorResolvers.Vendor,
+  MenuItem: menuResolvers.MenuItem,
+  Order: orderResolvers.Order,
+
   Query: {
     ...userResolvers.Query,
     ...adminResolvers.Query,
