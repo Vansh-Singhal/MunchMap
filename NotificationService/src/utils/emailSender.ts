@@ -2,6 +2,7 @@ import NotificationDB from "../models/Notification";
 import { isMailEnabled, sendEmail } from "../config/mailer";
 import { emailContent } from "./emailContent";
 import { fetchAccount } from "./recipients";
+import { errorName, logger } from "./logger";
 
 const SEND_INTERVAL_MS = 5000;
 const claimMs = 2 * 60 * 1000;
@@ -32,8 +33,9 @@ const sendDueEmails = async (): Promise<void> => {
       const account = await fetchAccount(due.user.toString());
       if (account) await sendEmail({ id: due.id, to: account.email, ...emailContent(account.name, due.title, due.body) });
       await finish(account ? "sent" : "skipped");
+      logger.info({ notificationId: due.id }, account ? "Email sent" : "Email skipped");
     } catch (error: unknown) {
-      console.error("Email could not be sent", error instanceof Error ? error.name : "Unknown error");
+      logger.error({ reason: errorName(error) }, "Email could not be sent");
       if (isRefused(error)) {
         await finish("failed");
         continue;
@@ -51,7 +53,7 @@ export const sendEmails = (): Promise<void> => {
   if (!isMailEnabled()) return Promise.resolve();
   sending ??= sendDueEmails()
     .catch((error: unknown) => {
-      console.error("Emails delayed", error instanceof Error ? error.name : "Unknown error");
+      logger.error({ reason: errorName(error) }, "Emails delayed");
     })
     .finally(() => { sending = undefined; });
   return sending;
