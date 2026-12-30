@@ -61,7 +61,7 @@ export default {
     }
   },
 
-  fetchVendor: async (vendorId: string, ctx: GQLContext): Promise<VendorResponse> => {
+  fetchVendor: async (vendorId: string, ctx: RequestIdentity): Promise<VendorResponse> => {
     try {
       const res = await axios.get<VendorResponse>(`${vendorServiceUrl()}/${encodeURIComponent(vendorId)}`, requestOptions(ctx));
       return res.data;
