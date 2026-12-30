@@ -1,6 +1,8 @@
 import { BasicResponse } from "./user.types";
 import { ValidationIssue } from "./apiError.types";
 
+export type OutletApproval = "pending" | "approved" | "rejected";
+
 export interface Vendor {
   _id: string;
   outletName: string;
@@ -12,6 +14,7 @@ export interface Vendor {
   phone?: string;
   isOpen: boolean;
   isActive: boolean;
+  approval?: OutletApproval;
   createdAt: string;
   updatedAt: string;
 }
@@ -55,6 +58,7 @@ export interface VendorUserIdInput {
 export interface VendorPaginationInput {
   offset?: number;
   limit?: number;
+  approval?: OutletApproval;
 }
 
 export interface UpdateVendorInput extends VendorIdInput {
@@ -63,4 +67,8 @@ export interface UpdateVendorInput extends VendorIdInput {
 
 export interface UpdateVendorStatusInput extends VendorIdInput {
   isOpen: boolean;
+}
+
+export interface OutletDecisionInput extends VendorIdInput {
+  approval: "approved" | "rejected";
 }

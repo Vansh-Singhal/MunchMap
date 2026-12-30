@@ -1,7 +1,7 @@
 import axios from "axios";
 import { GQLContext, RequestIdentity } from "../../utils/context";
 import {
-  CreateVendorInput, UpdateVendorDetailsInput, VendorPaginationInput,
+  CreateVendorInput, OutletDecisionInput, UpdateVendorDetailsInput, VendorPaginationInput,
   VendorResponse, VendorListResponse,
 } from "../../types/vendor.types";
 import { buildCookieHeader } from "../utils/buildCookieHeader";
@@ -42,7 +42,9 @@ export default {
     try {
       const res = await axios.get<VendorListResponse>(vendorServiceUrl(), {
         ...requestOptions(ctx),
-        params: { offset: input?.offset ?? 0, limit: input?.limit ?? 10 },
+        params: {
+          offset: input?.offset ?? 0, limit: input?.limit ?? 10, ...(input?.approval ? { approval: input.approval } : {}),
+        },
       });
       return res.data;
     } catch (error: unknown) {
@@ -109,6 +111,15 @@ export default {
   deactivateVendor: async (vendorId: string, ctx: GQLContext): Promise<VendorResponse> => {
     try {
       const res = await axios.patch<VendorResponse>(`${vendorServiceUrl()}/${encodeURIComponent(vendorId)}/deactivate`, undefined, requestOptions(ctx));
+      return res.data;
+    } catch (error: unknown) {
+      return handleError(error);
+    }
+  },
+
+  decideApproval: async (vendorId: string, approval: OutletDecisionInput["approval"], ctx: GQLContext): Promise<VendorResponse> => {
+    try {
+      const res = await axios.patch<VendorResponse>(`${vendorServiceUrl()}/${encodeURIComponent(vendorId)}/approval`, { approval }, requestOptions(ctx));
       return res.data;
     } catch (error: unknown) {
       return handleError(error);
