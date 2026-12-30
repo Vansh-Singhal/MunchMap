@@ -1,20 +1,28 @@
 import express, { ErrorRequestHandler, Express } from "express";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
-dotenv.config();
+import mongoose from "mongoose";
+dotenv.config({ quiet: true });
 
-import { getPort, getRabbitMqUrl, getTrustedProxies } from "./utils/config";
-import { connectRabbitMq } from "./config/rabbitmq";
-import { connectRedis } from "./config/redis";
+import { errorName, logger } from "./utils/logger";
+import {
+  checkSecrets, getPort, getRabbitMqUrl, getTrustedProxies, SettingError,
+} from "./utils/config";
+import { closeRabbitMq, connectRabbitMq } from "./config/rabbitmq";
+import { closeRedis, connectRedis } from "./config/redis";
 import { startAccountEventRetries } from "./utils/accountEvents";
-import connectDB from "./config/dbconfig";
+import connectDB, { isDatabaseReady } from "./config/dbconfig";
+import UserDB from "./models/User";
 import authRoutes from "./routes/authRoutes";
 import userRoutes from "./routes/userRoutes";
 import adminRoutes from "./routes/adminRoutes";
 import internalRoutes from "./routes/internalRoutes";
+import { logRequests } from "./middleware/requestLog";
+import { serveUntilStopped, startOperations } from "./utils/operations";
 
 export const createApp = (): Express => {
   const app = express();
+  app.use(logRequests);
   app.set("trust proxy", getTrustedProxies());
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
@@ -31,7 +39,7 @@ export const createApp = (): Express => {
       res.status(status).json({ success: false, message: "Invalid request body" });
       return;
     }
-    console.error("User request failed", error instanceof Error ? error.name : "Unknown error");
+    logger.error({ reason: errorName(error) }, "User request failed");
     res.status(500).json({ success: false, message: "Internal server error" });
   };
   app.use(handleRequestError);
@@ -40,21 +48,28 @@ export const createApp = (): Express => {
 
 const start = async (): Promise<void> => {
   const port = getPort();
-  if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
+  checkSecrets();
   getRabbitMqUrl();
+  startOperations(isDatabaseReady);
   connectRedis();
   await connectDB();
+  await UserDB.init();
   await connectRabbitMq();
   startAccountEventRetries();
-  createApp().listen(port, () => {
-    console.log(`User service is running on port ${port}`);
+  const server = createApp().listen(port, (error?: Error) => {
+    if (error) throw error;
+    logger.info(`User service is running on port ${port}`);
+  });
+  serveUntilStopped(server, async () => {
+    await closeRabbitMq();
+    await mongoose.disconnect();
+    closeRedis();
   });
 };
 
 if (require.main === module) {
   start().catch((error: unknown) => {
-    // Database errors can contain connection credentials; avoid printing them.
-    console.error("User service startup failed", error instanceof Error ? error.name : "Unknown error");
+    logger.error({ reason: error instanceof SettingError ? error.message : errorName(error) }, "User service startup failed");
     process.exitCode = 1;
   });
 }

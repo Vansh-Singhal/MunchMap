@@ -1,5 +1,6 @@
 import { Response } from "express";
 import mongoose from "mongoose";
+import { errorName, logger } from "./logger";
 
 export const handleError = (
   res: Response, message: string = "Unknown server error", statusCode: number = 500
@@ -18,6 +19,6 @@ export const handleUserError = (res: Response, error: unknown): Response => {
   if (error instanceof mongoose.Error.ValidationError || error instanceof mongoose.Error.CastError) {
     return handleError(res, "Invalid user data", 400);
   }
-  console.error("User operation failed", error instanceof Error ? error.name : "Unknown error");
+  logger.error({ reason: errorName(error) }, "User operation failed");
   return handleError(res, "Internal server error", 500);
 };
