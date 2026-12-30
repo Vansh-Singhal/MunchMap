@@ -54,7 +54,8 @@ const start = async (): Promise<void> => {
   await consumeEvents({
     queue: "notification-service.events", handle: handleEvent,
     sources: {
-      "munchmap.orders": ["order.created", "order.accepted", "order.completed", "order.cancelled"],
+      "munchmap.orders": ["order.confirmed", "order.accepted", "order.completed", "order.cancelled"],
+      "munchmap.payments": ["payment.refunded"],
       "munchmap.users": ["user.deleted", "user.password_changed"],
     },
   });

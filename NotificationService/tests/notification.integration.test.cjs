@@ -87,15 +87,34 @@ test("a repeated event gives one notification, one email and one live update", a
   assert.ok(keys.every((key) => key === "internal-test-key"));
 });
 
-test("orders notify the side that did not act", async () => {
-  await handleEvent(orderEvent("order.created"));
+test("paid orders notify the side that did not act", async () => {
+  await handleEvent(orderEvent("order.confirmed"));
   await handleEvent(orderEvent("order.completed"));
-  for (const cancelledBy of ["student", "vendor", "system"]) await handleEvent(orderEvent("order.cancelled", { cancelledBy }));
+  for (const cancelledBy of ["student", "vendor", "system"]) {
+    await handleEvent(orderEvent("order.cancelled", { cancelledBy, confirmed: true }));
+  }
   await settle();
-  assert.deepEqual((await saved(ownerId)).map(({ type }) => type), ["order.created", "order.cancelled", "order.cancelled"]);
+  assert.deepEqual((await saved(ownerId)).map(({ type }) => type), ["order.confirmed", "order.cancelled", "order.cancelled"]);
   assert.deepEqual((await saved(studentId)).map(({ type, email }) => [type, email.status]),
-    [["order.completed", "none"], ["order.cancelled", "sent"], ["order.cancelled", "sent"]]);
-  assert.equal(emails.length, 2);
+    [["order.confirmed", "sent"], ["order.completed", "none"], ["order.cancelled", "sent"], ["order.cancelled", "sent"]]);
+  assert.match((await saved(studentId))[2].body, /Any payment will be returned in full/);
+});
+
+test("vendors never hear about unpaid orders", async () => {
+  for (const cancelledBy of ["student", "system"]) {
+    await handleEvent(orderEvent("order.cancelled", { cancelledBy, confirmed: false }));
+  }
+  await settle();
+  assert.equal((await saved(ownerId)).length, 0);
+  assert.deepEqual((await saved(studentId)).map(({ body }) => body), ["Order #7 from Cafe was cancelled because it was not paid in time."]);
+  assert.equal(emails.length, 0);
+});
+
+test("refunds are announced with their amount", async () => {
+  await handleEvent({ eventId: "r", type: "payment.refunded", occurredAt: new Date().toISOString(), userId: studentId, orderId, amountPaise: 10085 });
+  await settle();
+  assert.equal((await saved(studentId))[0].body, "₹100.85 is on its way back to your payment method.");
+  assert.equal(emails.length, 1);
 });
 
 test("temporary email problems are retried and permanent ones are not", async () => {
@@ -129,7 +148,7 @@ test("old events and missing accounts get no email", async () => {
 });
 
 test("deleting an account removes its notifications only", async () => {
-  await handleEvent(orderEvent("order.created"));
+  await handleEvent(orderEvent("order.cancelled", { cancelledBy: "student", confirmed: true }));
   await handleEvent({ eventId: "p", type: "user.password_changed", occurredAt: new Date().toISOString(), userId: studentId });
   await settle();
   assert.equal(emails[0].subject, "Your password was changed");
@@ -138,14 +157,14 @@ test("deleting an account removes its notifications only", async () => {
 });
 
 test("malformed events are rejected", async () => {
-  for (const event of [{}, { type: "order.created" }, orderEvent("order.cancelled"), orderEvent("order.accepted", { userId: "x" })]) {
+  for (const event of [{}, { type: "order.confirmed" }, orderEvent("order.cancelled"), orderEvent("order.accepted", { userId: "x" })]) {
     await assert.rejects(handleEvent(event), ZodError);
   }
 });
 
 test("people read and mark only their own notifications", async () => {
   for (let index = 0; index < 3; index += 1) await handleEvent(orderEvent("order.accepted"));
-  await handleEvent(orderEvent("order.created"));
+  await handleEvent(orderEvent("order.cancelled", { cancelledBy: "student", confirmed: true }));
   await settle();
   assert.equal((await request("/", { account: null })).status, 401);
   const { data } = await request("/?limit=2");

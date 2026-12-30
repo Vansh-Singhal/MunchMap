@@ -50,6 +50,11 @@ export const handleEvent = async (value: unknown): Promise<void> => {
       source: event, user: event.userId, title: "Your password was changed", email: true,
       body: "Your password was changed and your other devices were logged out. If this was not you, contact support.",
     });
+  } else if (event.type === "payment.refunded") {
+    await notify({
+      source: event, user: event.userId, orderId: event.orderId, title: "Refund sent", email: true,
+      body: `₹${(event.amountPaise / 100).toFixed(2)} is on its way back to your payment method.`,
+    });
   } else {
     await notifyAboutOrder(event);
   }

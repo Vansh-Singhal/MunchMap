@@ -8,15 +8,18 @@ const order = {
 };
 
 export const orderEventSchema = z.discriminatedUnion("type", [
-  z.object({ ...order, type: z.literal("order.created") }),
+  z.object({ ...order, type: z.literal("order.confirmed") }),
   z.object({ ...order, type: z.literal("order.accepted") }),
   z.object({ ...order, type: z.literal("order.completed") }),
-  z.object({ ...order, type: z.literal("order.cancelled"), cancelledBy: z.enum(["student", "vendor", "system"]) }),
+  z.object({ ...order, type: z.literal("order.cancelled"), cancelledBy: z.enum(["student", "vendor", "system"]),
+    confirmed: z.boolean() }),
 ]);
 
 export const eventSchema = z.discriminatedUnion("type", [
   orderEventSchema,
   z.object({ ...base, type: z.literal("user.password_changed"), userId: objectId }),
+  z.object({ ...base, type: z.literal("payment.refunded"), userId: objectId, orderId: objectId,
+    amountPaise: z.number().int().positive() }),
   z.object({ ...base, type: z.literal("user.deleted"), userId: objectId }),
 ]);
 
