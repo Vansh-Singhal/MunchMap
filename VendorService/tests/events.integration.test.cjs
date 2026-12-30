@@ -42,7 +42,7 @@ after(async () => {
 });
 beforeEach(async () => {
   await Vendor.deleteMany({});
-  outlet = await Vendor.create({ user: ownerId, outletName: "Cafe", location: "A", isActive: true, isOpen: true });
+  outlet = await Vendor.create({ user: ownerId, outletName: "Cafe", location: "A", isActive: true, isOpen: true, approval: "approved" });
   sent = [];
   revokedBefore = null;
   enabled = true;

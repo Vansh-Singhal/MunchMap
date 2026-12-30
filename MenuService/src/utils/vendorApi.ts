@@ -1,5 +1,6 @@
 import { OutletIdentity } from "../types/vendor.types";
 import { getVendorServiceUrl } from "./config";
+import { getRequestId } from "./logger";
 
 export class VendorApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
@@ -11,6 +12,7 @@ export const fetchOutlet = async (
   try {
     const response = await fetch(`${getVendorServiceUrl()}${path}`, {
       headers: {
+        "X-Request-Id": getRequestId(),
         ...(token ? { Cookie: `token=${encodeURIComponent(token)}` } : {}),
         ...(live ? { "Cache-Control": "no-cache" } : {}),
       },

@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import UserDB, { AccountEvent } from "../models/User";
 import { isRabbitMqEnabled, publishEvent } from "../config/rabbitmq";
 import { revokeLogins } from "./loginRevocation";
+import { errorName, getRequestId, logger } from "./logger";
 
 const RETRY_INTERVAL_MS = 5000;
 
 export const accountEvent = (type: AccountEvent["type"]): AccountEvent => ({
-  eventId: randomUUID(), type, occurredAt: new Date(),
+  eventId: randomUUID(), type, occurredAt: new Date(), requestId: getRequestId(),
 });
 
 const sendPendingEvents = async (): Promise<void> => {
@@ -17,11 +18,11 @@ const sendPendingEvents = async (): Promise<void> => {
       await UserDB.deleteMany({ deletedAt: { $ne: null }, "pendingEvents.0": { $exists: false } });
       return;
     }
-    for (const { eventId, type, occurredAt } of account.pendingEvents) {
+    for (const { eventId, type, occurredAt, requestId } of account.pendingEvents) {
       await revokeLogins(account.id, occurredAt);
       await publishEvent(`user.${type}`, eventId, {
         eventId, type: `user.${type}`, occurredAt, userId: account._id, role: account.role,
-      });
+      }, requestId);
       await UserDB.updateOne({ _id: account._id }, { $pull: { pendingEvents: { eventId } } }, { timestamps: false });
     }
   }
@@ -33,7 +34,7 @@ export const dispatchAccountEvents = (): Promise<void> => {
   if (!isRabbitMqEnabled()) return Promise.resolve();
   sending ??= sendPendingEvents()
     .catch((error: unknown) => {
-      console.error("Account events delayed", error instanceof Error ? error.name : "Unknown error");
+      logger.error({ reason: errorName(error) }, "Account events delayed");
     })
     .finally(() => { sending = undefined; });
   return sending;

@@ -1,6 +1,7 @@
 import { RateLimiterAbstract } from "rate-limiter-flexible";
 import { getAttemptLimits } from "./config";
 import { createLimiter, useLimit } from "./rateLimiter";
+import { logger } from "./logger";
 
 const minutes = 60, hours = 60 * minutes;
 
@@ -26,7 +27,7 @@ const getLimiters = (): AttemptLimiters => {
 };
 
 const clear = async (action: Promise<unknown>): Promise<void> => {
-  try { await action; } catch { console.error("Attempt limit could not be cleared"); }
+  try { await action; } catch { logger.error("Attempt limit could not be cleared"); }
 };
 
 export const useLoginAttempt = async (email: string, address: string): Promise<number> => {

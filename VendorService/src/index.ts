@@ -1,20 +1,29 @@
 import express, { ErrorRequestHandler, Express } from "express";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
-dotenv.config();
+import mongoose from "mongoose";
+dotenv.config({ quiet: true });
 
-import { getCacheSeconds, getPort, getRabbitMqUrl } from "./utils/config";
+import { errorName, logger } from "./utils/logger";
+import {
+  checkSecrets, getCacheSeconds, getPort, getRabbitMqUrl, SettingError,
+} from "./utils/config";
 import { startOutletEventRetries } from "./utils/outletEvents";
-import connectDB from "./config/dbconfig";
-import { consumeEvents } from "./config/eventQueue";
-import { connectRabbitMq } from "./config/rabbitmq";
-import { connectRedis } from "./config/redis";
+import connectDB, { isDatabaseReady } from "./config/dbconfig";
+import { consumeEvents, stopConsuming } from "./config/eventQueue";
+import { closeRabbitMq, connectRabbitMq } from "./config/rabbitmq";
+import { closeRedis, connectRedis } from "./config/redis";
 import { reportCacheUse } from "./utils/publicCache";
 import { handleUserDeleted } from "./controllers/eventController";
+import VendorDB from "./models/Vendor";
+import { approveExistingOutlets } from "./utils/existingOutlets";
 import router from "./routes/vendorRoutes";
+import { logRequests } from "./middlewares/requestLog";
+import { serveUntilStopped, startOperations } from "./utils/operations";
 
 export const createApp = (): Express => {
   const app = express();
+  app.use(logRequests);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
@@ -27,7 +36,7 @@ export const createApp = (): Express => {
       res.status(status).json({ success: false, message: "Invalid request body" });
       return;
     }
-    console.error("Vendor request failed", error instanceof Error ? error.name : "Unknown error");
+    logger.error({ reason: errorName(error) }, "Vendor request failed");
     res.status(500).json({ success: false, message: "Internal server error" });
   };
   app.use(handleRequestError);
@@ -36,26 +45,35 @@ export const createApp = (): Express => {
 
 const start = async (): Promise<void> => {
   const port = getPort();
-  if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
+  checkSecrets();
   getCacheSeconds();
   getRabbitMqUrl();
+  startOperations(isDatabaseReady);
   connectRedis();
   reportCacheUse();
   await connectDB();
+  await VendorDB.init();
+  await approveExistingOutlets();
   await connectRabbitMq();
   startOutletEventRetries();
   await consumeEvents({
     queue: "vendor-service.events", sources: { "munchmap.users": ["user.deleted"] }, handle: handleUserDeleted,
   });
-  createApp().listen(port, () => {
-    console.log(`Vendor service is running on port ${port}`);
+  const server = createApp().listen(port, (error?: Error) => {
+    if (error) throw error;
+    logger.info(`Vendor service is running on port ${port}`);
+  });
+  serveUntilStopped(server, async () => {
+    await stopConsuming();
+    await closeRabbitMq();
+    await mongoose.disconnect();
+    closeRedis();
   });
 };
 
 if (require.main === module) {
   start().catch((error: unknown) => {
-    // Database errors can contain connection credentials; avoid printing them.
-    console.error("Vendor service startup failed", error instanceof Error ? error.name : "Unknown error");
+    logger.error({ reason: error instanceof SettingError ? error.message : errorName(error) }, "Vendor service startup failed");
     process.exitCode = 1;
   });
 }

@@ -1,5 +1,6 @@
 import { createTransport, Transporter } from "nodemailer";
 import { getMailSettings } from "../utils/config";
+import { logger } from "../utils/logger";
 
 export interface Email {
   id: string;
@@ -14,7 +15,7 @@ let transport: { mailer: Transporter; from: string } | undefined;
 export const connectMailer = (): void => {
   const settings = getMailSettings();
   if (!settings) {
-    console.log("SMTP_URL is not set; emails are off");
+    logger.info("SMTP_URL is not set; emails are off");
     return;
   }
   const mailer = createTransport({

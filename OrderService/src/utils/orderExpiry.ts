@@ -1,6 +1,7 @@
 import OrderDB from "../models/Order";
 import { getPaymentMinutes } from "./config";
 import { dispatchOrderEvents, orderEvent } from "./orderEvents";
+import { errorName, logger } from "./logger";
 
 const CHECK_INTERVAL_MS = 30 * 1000;
 const graceMinutes = 5;
@@ -14,6 +15,6 @@ export const expireUnpaidOrders = async (): Promise<void> => {
 
 export const startOrderExpiry = (): NodeJS.Timeout => setInterval(() => {
   expireUnpaidOrders().catch((error: unknown) => {
-    console.error("Unpaid orders not checked", error instanceof Error ? error.name : "Unknown error");
+    logger.error({ reason: errorName(error) }, "Unpaid orders not checked");
   });
 }, CHECK_INTERVAL_MS);

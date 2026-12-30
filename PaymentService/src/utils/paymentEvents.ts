@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import PaymentDB, { PaymentEvent } from "../models/Payment";
 import { isRabbitMqEnabled, publishEvent } from "../config/rabbitmq";
+import { errorName, getRequestId, logger } from "./logger";
 
 const RETRY_INTERVAL_MS = 5000;
 
-export const paymentEvent = (type: PaymentEvent["type"], amountPaise: number): PaymentEvent => ({
-  eventId: randomUUID(), type, amountPaise, occurredAt: new Date(),
+export const paymentEvent = (
+  type: PaymentEvent["type"], amountPaise: number, requestId = getRequestId()
+): PaymentEvent => ({
+  eventId: randomUUID(), type, amountPaise, occurredAt: new Date(), requestId,
 });
 
 const sendPendingEvents = async (): Promise<void> => {
@@ -13,11 +16,11 @@ const sendPendingEvents = async (): Promise<void> => {
     const payment = await PaymentDB.findOne({ "pendingEvents.eventId": { $exists: true } })
       .sort({ updatedAt: 1 }).select("+pendingEvents");
     if (!payment) return;
-    for (const { eventId, type, amountPaise, occurredAt } of payment.pendingEvents) {
+    for (const { eventId, type, amountPaise, occurredAt, requestId } of payment.pendingEvents) {
       await publishEvent(`payment.${type}`, eventId, {
         eventId, type: `payment.${type}`, occurredAt, amountPaise,
         paymentId: payment._id, orderId: payment.order, userId: payment.user,
-      });
+      }, requestId);
       await PaymentDB.updateOne({ _id: payment._id }, { $pull: { pendingEvents: { eventId } } }, { timestamps: false });
     }
   }
@@ -29,7 +32,7 @@ export const dispatchPaymentEvents = (): Promise<void> => {
   if (!isRabbitMqEnabled()) return Promise.resolve();
   sending ??= sendPendingEvents()
     .catch((error: unknown) => {
-      console.error("Payment events delayed", error instanceof Error ? error.name : "Unknown error");
+      logger.error({ reason: errorName(error) }, "Payment events delayed");
     })
     .finally(() => { sending = undefined; });
   return sending;

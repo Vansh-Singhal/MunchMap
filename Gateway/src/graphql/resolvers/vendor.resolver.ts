@@ -1,7 +1,7 @@
 import { InputWrapper } from "../../types/user.types";
 import {
   CreateVendorInput, VendorIdInput, VendorUserIdInput, VendorPaginationInput,
-  UpdateVendorInput, UpdateVendorStatusInput, Vendor, VendorResponse, VendorListResponse,
+  UpdateVendorInput, UpdateVendorStatusInput, OutletDecisionInput, Vendor, VendorResponse, VendorListResponse,
 } from "../../types/vendor.types";
 import { GQLContext, RequestIdentity } from "../../utils/context";
 import { OutletEvent } from "../../types/event.types";
@@ -68,6 +68,11 @@ export const vendorResolvers = {
       _: unknown, { input }: InputWrapper<VendorIdInput>, context: GQLContext
     ): Promise<VendorResponse> => {
       return vendorAPI.deactivateVendor(input.vendorId, context);
+    },
+    decideOutletApproval: async (
+      _: unknown, { input }: InputWrapper<OutletDecisionInput>, context: GQLContext
+    ): Promise<VendorResponse> => {
+      return vendorAPI.decideApproval(input.vendorId, input.approval, context);
     },
   },
 

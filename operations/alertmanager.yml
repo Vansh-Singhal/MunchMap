@@ -1,0 +1,16 @@
+# Local alerts arrive in Mailpit. For production, copy this file, set a real mail server and address,
+# and point ALERTMANAGER_CONFIG at the copy. Keep the copy out of Git: it contains a password.
+route:
+  receiver: email
+  group_by: [alertname]
+  group_wait: 10s
+  repeat_interval: 4h
+
+receivers:
+  - name: email
+    email_configs:
+      - to: alerts@munchmap.local
+        from: no-reply@munchmap.local
+        smarthost: mailpit:1025
+        require_tls: false
+        send_resolved: true

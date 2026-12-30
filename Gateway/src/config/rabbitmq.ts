@@ -1,5 +1,6 @@
-import { ChannelModel, connect } from "amqplib";
+import { ChannelModel, connect, RecoveringChannelModel } from "amqplib";
 import { LiveEvent } from "../types/event.types";
+import { logger, withRequestId } from "../utils/logger";
 
 const sources: Record<string, { exchange: string; ids: string[] }> = {
   order: { exchange: "munchmap.orders", ids: ["orderId", "vendorId"] },
@@ -8,6 +9,8 @@ const sources: Record<string, { exchange: string; ids: string[] }> = {
   user: { exchange: "munchmap.users", ids: ["userId"] },
   notification: { exchange: "munchmap.notifications", ids: ["userId", "notificationId"] },
 };
+
+let connection: RecoveringChannelModel | undefined;
 
 const isLiveEvent = (value: unknown): value is LiveEvent => {
   if (typeof value !== "object" || value === null || !("type" in value) || typeof value.type !== "string") return false;
@@ -26,7 +29,7 @@ export const parseEvent = (content: Buffer): LiveEvent | undefined => {
 };
 
 const reconnect = async (model: ChannelModel): Promise<void> => {
-  try { await model.close(); } catch { console.error("RabbitMQ connection already closed"); }
+  try { await model.close(); } catch { logger.error("RabbitMQ connection already closed"); }
 };
 
 const consume = async (model: ChannelModel, onEvent: (event: LiveEvent) => Promise<void>): Promise<void> => {
@@ -40,21 +43,23 @@ const consume = async (model: ChannelModel, onEvent: (event: LiveEvent) => Promi
   await channel.consume(queue, (message) => {
     if (!message) return void reconnect(model);
     const event = parseEvent(message.content);
-    if (!event) return console.error("Ignored malformed event");
-    onEvent(event).catch(() => console.error("Event broadcast failed"));
+    if (!event) return logger.error("Ignored malformed event");
+    withRequestId(message.properties.correlationId, () => onEvent(event)).catch(() => logger.error("Event broadcast failed"));
   }, { noAck: true });
 };
+
+export const stopLiveEvents = async (): Promise<void> => connection?.close();
 
 export const consumeLiveEvents = async (onEvent: (event: LiveEvent) => Promise<void>): Promise<void> => {
   const url = process.env.RABBITMQ_URL;
   if (!url) {
-    console.log("RABBITMQ_URL is not set; live updates are disabled");
+    logger.info("RABBITMQ_URL is not set; live updates are disabled");
     return;
   }
-  const connection = await connect(url, {
+  connection = await connect(url, {
     recovery: { waitForConnect: false, maxDelay: 10000, setup: (model: ChannelModel) => consume(model, onEvent) },
   });
-  connection.on("connect", () => console.log("RabbitMQ connected successfully"));
-  connection.on("connect-failed", () => console.error("RabbitMQ unavailable, retrying"));
-  connection.on("error", () => console.error("RabbitMQ connection failed"));
+  connection.on("connect", () => logger.info("RabbitMQ connected successfully"));
+  connection.on("connect-failed", () => logger.error("RabbitMQ unavailable, retrying"));
+  connection.on("error", () => logger.error("RabbitMQ connection failed"));
 };

@@ -1,0 +1,38 @@
+groups:
+  - name: munchmap
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        annotations:
+          summary: "{{ $labels.instance }} does not answer"
+      - alert: ServiceNotReady
+        expr: service_ready == 0
+        for: 1m
+        annotations:
+          summary: "{{ $labels.instance }} runs but cannot serve requests; check MongoDB"
+      - alert: RequestsFailing
+        expr: >
+          sum by (instance) (rate(http_request_duration_seconds_count{status=~"5.."}[5m]))
+          / sum by (instance) (rate(http_request_duration_seconds_count[5m])) > 0.05
+        for: 5m
+        annotations:
+          summary: "More than 5% of requests to {{ $labels.instance }} fail"
+      - alert: RequestsSlow
+        expr: histogram_quantile(0.95, sum by (instance, le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        annotations:
+          summary: "One in twenty requests to {{ $labels.instance }} takes over a second"
+      - alert: EventsSetAside
+        expr: rabbitmq_detailed_queue_messages{queue=~".+[.]failed"} > 0
+        annotations:
+          summary: "{{ $value }} events in {{ $labels.queue }} need a person"
+      - alert: EventsPilingUp
+        expr: rabbitmq_detailed_queue_messages{queue!~".+[.]failed"} > 100
+        for: 10m
+        annotations:
+          summary: "{{ $labels.queue }} holds {{ $value }} events"
+      - alert: PaymentsNeedAttention
+        expr: payments_needing_attention > 0
+        annotations:
+          summary: "{{ $value }} payments have a wrong amount or a failed refund"

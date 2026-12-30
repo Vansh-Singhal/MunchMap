@@ -1,4 +1,7 @@
 export default `#graphql
+  enum OutletApproval { pending approved rejected }
+  enum OutletDecision { approved rejected }
+
   type Vendor {
     _id: ID!
     outletName: String!
@@ -10,6 +13,7 @@ export default `#graphql
     phone: String
     isOpen: Boolean!
     isActive: Boolean!
+    approval: OutletApproval
     menuItems(input: MenuPaginationInput): MenuListResponse
     createdAt: String!
     updatedAt: String!
@@ -69,6 +73,7 @@ export default `#graphql
   input VendorPaginationInput {
     offset: Int = 0
     limit: Int = 10
+    approval: OutletApproval
   }
 
   input UpdateVendorInput {
@@ -79,6 +84,11 @@ export default `#graphql
   input UpdateVendorStatusInput {
     vendorId: ID!
     isOpen: Boolean!
+  }
+
+  input OutletDecisionInput {
+    vendorId: ID!
+    approval: OutletDecision!
   }
 
   extend type Query {
@@ -94,6 +104,7 @@ export default `#graphql
     updateVendorStatus(input: UpdateVendorStatusInput!): VendorResponse!
     activateVendor(input: VendorIdInput!): VendorResponse!
     deactivateVendor(input: VendorIdInput!): VendorResponse!
+    decideOutletApproval(input: OutletDecisionInput!): VendorResponse!
   }
 
   extend type Subscription {

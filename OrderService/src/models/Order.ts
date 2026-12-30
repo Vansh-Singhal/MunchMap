@@ -11,6 +11,7 @@ export interface PendingOrderEvent {
   type: "created" | "payment_rejected" | Exclude<OrderStatus, "pending">;
   status: OrderStatus;
   cancelledBy?: Canceller;
+  requestId?: string;
   occurredAt: Date;
 }
 
@@ -64,6 +65,7 @@ const PendingOrderEventSchema = new Schema<PendingOrderEvent>({
   type: { type: String, required: true },
   status: { type: String, enum: orderStatuses, required: true },
   cancelledBy: { type: String },
+  requestId: { type: String },
   occurredAt: { type: Date, required: true },
 }, { _id: false });
 

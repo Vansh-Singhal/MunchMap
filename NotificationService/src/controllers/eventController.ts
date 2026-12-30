@@ -55,6 +55,14 @@ export const handleEvent = async (value: unknown): Promise<void> => {
       source: event, user: event.userId, orderId: event.orderId, title: "Refund sent", email: true,
       body: `₹${(event.amountPaise / 100).toFixed(2)} is on its way back to your payment method.`,
     });
+  } else if (event.type === "outlet.approved" || event.type === "outlet.rejected") {
+    const owner = await fetchOutletOwner(event.vendorId), approved = event.type === "outlet.approved";
+    if (owner) await notify({
+      source: event, user: owner, email: true,
+      title: approved ? "Your outlet was approved" : "Your outlet was not approved",
+      body: approved ? "Activate it to show it to students, then open it to take orders."
+        : "Students cannot see it. Contact support to find out why.",
+    });
   } else {
     await notifyAboutOrder(event);
   }

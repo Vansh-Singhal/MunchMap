@@ -1,9 +1,9 @@
 import { Response, NextFunction } from "express";
-import jwt from "jsonwebtoken";
 import { Types } from "mongoose";
 import { MenuAuthRequest } from "../types/authRequest";
 import { handleError } from "../utils/handleError";
 import { isLoginRevoked } from "../utils/loginRevocation";
+import { verifyToken } from "../utils/verifyToken";
 
 export const requireVendor = async (req: MenuAuthRequest, res: Response, next: NextFunction): Promise<void> => {
   const token: unknown = req.cookies?.token;
@@ -13,7 +13,7 @@ export const requireVendor = async (req: MenuAuthRequest, res: Response, next: N
   const secret = process.env.JWT_KEY;
   if (!secret) { handleError(res, "Authentication unavailable", 503); return; }
   try {
-    const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] });
+    const decoded = verifyToken(token, secret);
     if (typeof decoded === "string" || typeof decoded.id !== "string" ||
         !Types.ObjectId.isValid(decoded.id) ||
         (decoded.role !== "student" && decoded.role !== "vendor" && decoded.role !== "admin")) {

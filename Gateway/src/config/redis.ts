@@ -1,4 +1,5 @@
 import { createClient } from "redis";
+import { logger } from "../utils/logger";
 
 type RedisClient = ReturnType<typeof createClient>;
 
@@ -7,7 +8,7 @@ let client: RedisClient | undefined;
 export const connectRedis = (): void => {
   const url = process.env.REDIS_URL;
   if (!url) {
-    console.log("REDIS_URL is not set; request limits are kept in memory");
+    logger.info("REDIS_URL is not set; request limits are kept in memory");
     return;
   }
   let reported = false;
@@ -19,13 +20,14 @@ export const connectRedis = (): void => {
   });
   client.on("ready", () => {
     reported = false;
-    console.log("Redis connected successfully");
+    logger.info("Redis connected successfully");
   });
   client.on("error", () => {
-    if (!reported) console.error("Redis unavailable, retrying");
+    if (!reported) logger.error("Redis unavailable, retrying");
     reported = true;
   });
-  client.connect().catch(() => console.error("Redis connection failed"));
+  client.connect().catch(() => logger.error("Redis connection failed"));
 };
 
 export const getRedis = (): RedisClient | undefined => client;
+export const closeRedis = (): void => client?.destroy();

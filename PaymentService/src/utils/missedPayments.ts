@@ -1,6 +1,7 @@
 import PaymentDB from "../models/Payment";
 import { getProvider } from "../providers";
 import { recordCapture } from "./captures";
+import { errorName, logger } from "./logger";
 
 const CHECK_INTERVAL_MS = 30 * 1000;
 const firstCheckMs = 60 * 1000;
@@ -24,7 +25,7 @@ export const checkMissedPayments = async (): Promise<void> => {
     try {
       for (const capture of await provider.findCaptures(payment.providerOrderId)) await recordCapture(payment.providerOrderId, capture);
     } catch (error: unknown) {
-      console.error("Payment check delayed", error instanceof Error ? error.name : "Unknown error");
+      logger.error({ reason: errorName(error) }, "Payment check delayed");
     }
   }
 };
@@ -34,7 +35,7 @@ let checking: Promise<void> | undefined;
 export const startPaymentChecks = (): NodeJS.Timeout => setInterval(() => {
   checking ??= checkMissedPayments()
     .catch((error: unknown) => {
-      console.error("Payments not checked", error instanceof Error ? error.name : "Unknown error");
+      logger.error({ reason: errorName(error) }, "Payments not checked");
     })
     .finally(() => { checking = undefined; });
 }, CHECK_INTERVAL_MS);

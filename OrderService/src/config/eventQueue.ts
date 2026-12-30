@@ -1,6 +1,7 @@
-import { ChannelModel, connect, ConfirmChannel, ConsumeMessage } from "amqplib";
+import { ChannelModel, connect, ConfirmChannel, ConsumeMessage, RecoveringChannelModel } from "amqplib";
 import { ZodError } from "zod";
 import { getRabbitMqUrl } from "../utils/config";
+import { errorName, eventDetails, getRequestId, logger, withRequestId } from "../utils/logger";
 
 interface EventQueue {
   queue: string;
@@ -10,6 +11,10 @@ interface EventQueue {
 
 const retryDelayMs = 10 * 1000;
 const maxAttempts = 360;
+
+let connection: RecoveringChannelModel | undefined;
+let cancel: (() => Promise<unknown>) | undefined;
+let current: Promise<void> = Promise.resolve();
 
 const quorum = (deadLetterQueue?: string, extra: Record<string, unknown> = {}) => ({
   durable: true,
@@ -29,22 +34,24 @@ const attemptsOf = (message: ConsumeMessage, queue: string): number =>
 const setAside = (channel: ConfirmChannel, queue: string, message: ConsumeMessage): Promise<void> =>
   new Promise((resolve, reject) => {
     channel.sendToQueue(`${queue}.failed`, message.content,
-      { persistent: true, contentType: "application/json", messageId: message.properties.messageId },
+      { persistent: true, contentType: "application/json", messageId: message.properties.messageId, correlationId: getRequestId() },
       (error: unknown) => error ? reject(error) : resolve());
   });
 
 const reconnect = async (model: ChannelModel): Promise<void> => {
-  try { await model.close(); } catch { console.error("RabbitMQ connection already closed"); }
+  try { await model.close(); } catch { logger.error("RabbitMQ connection already closed"); }
 };
 
 const process = async (
   channel: ConfirmChannel, { queue, handle }: EventQueue, message: ConsumeMessage
 ): Promise<void> => {
   try {
-    await handle(JSON.parse(message.content.toString()));
+    const event: unknown = JSON.parse(message.content.toString());
+    await handle(event);
+    logger.info(eventDetails(event), "Event handled");
   } catch (error: unknown) {
     const malformed = error instanceof ZodError || error instanceof SyntaxError;
-    console.error("Event could not be handled", message.properties.messageId, error instanceof Error ? error.name : "Unknown error");
+    logger.error({ messageId: message.properties.messageId, reason: errorName(error) }, "Event could not be handled");
     if (!malformed && attemptsOf(message, queue) < maxAttempts) return channel.nack(message, false, false);
     await setAside(channel, queue, message);
   }
@@ -63,16 +70,24 @@ const consume = async (model: ChannelModel, events: EventQueue): Promise<void> =
     for (const key of keys) await channel.bindQueue(queue, exchange, key);
   }
   await channel.prefetch(1);
-  await channel.consume(queue, (message) => {
+  const { consumerTag } = await channel.consume(queue, (message) => {
     if (!message) return void reconnect(model);
-    process(channel, events, message).catch(() => console.error("Event handling was interrupted"));
+    current = withRequestId(message.properties.correlationId, () => process(channel, events, message))
+      .catch(() => logger.error("Event handling was interrupted"));
   });
+  cancel = () => channel.cancel(consumerTag);
+};
+
+export const stopConsuming = async (): Promise<void> => {
+  try { await cancel?.(); } catch { logger.info("RabbitMQ was already disconnected"); }
+  await current;
+  await connection?.close();
 };
 
 export const consumeEvents = async (events: EventQueue): Promise<void> => {
-  const connection = await connect(getRabbitMqUrl(), {
+  connection = await connect(getRabbitMqUrl(), {
     recovery: { waitForConnect: false, maxDelay: 10000, setup: (model: ChannelModel) => consume(model, events) },
   });
-  connection.on("connect", () => console.log("Receiving events"));
-  connection.on("error", () => console.error("RabbitMQ event connection failed"));
+  connection.on("connect", () => logger.info("Receiving events"));
+  connection.on("error", () => logger.error("RabbitMQ event connection failed"));
 };

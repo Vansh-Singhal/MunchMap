@@ -11,13 +11,14 @@ import {
   getVendorById,
   activateVendor,
   deactivateVendor,
+  decideOutletApproval,
 } from "../controllers/vendorController";
-import { requireVendor, identifyViewer } from "../middlewares/authMiddleware";
+import { requireAdmin, requireVendor, identifyViewer } from "../middlewares/authMiddleware";
 import { requireServiceKey } from "../middlewares/serviceKey";
 import { validateRequest } from "../middlewares/validateRequest";
 import {
   createVendorSchema, updateVendorSchema, vendorStatusSchema,
-  vendorIdSchema, vendorUserIdSchema, vendorBatchSchema, vendorListSchema,
+  vendorIdSchema, vendorUserIdSchema, vendorBatchSchema, vendorListSchema, outletApprovalSchema,
 } from "../types/createVendorBody";
 
 const router: Router = Router();
@@ -52,5 +53,8 @@ router.patch("/:vendorId/status", requireVendor, validateRequest(vendorIdSchema,
 
 router.patch("/:vendorId/activate", requireVendor, validateRequest(vendorIdSchema, "params"), activateVendor);
 router.patch("/:vendorId/deactivate", requireVendor, validateRequest(vendorIdSchema, "params"), deactivateVendor);
+
+router.patch("/:vendorId/approval", requireAdmin, validateRequest(vendorIdSchema, "params"),
+  validateRequest(outletApprovalSchema), decideOutletApproval);
 
 export default router;

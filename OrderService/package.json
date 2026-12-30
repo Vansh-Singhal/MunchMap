@@ -23,12 +23,14 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@prometheus-io/client": "^0.16.1",
     "amqplib": "^2.4.5",
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^9.13.6",
+    "pino": "^10.4.0",
     "rate-limiter-flexible": "^11.10.0",
     "redis": "^6.4.0",
     "zod": "^4.6.7"

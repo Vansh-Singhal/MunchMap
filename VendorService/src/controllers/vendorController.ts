@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import VendorDB from "../models/Vendor";
-import { CreateVendorBody, UpdateVendorBody, VendorBatchQuery, VendorListQuery } from "../types/createVendorBody";
+import { CreateVendorBody, OutletApprovalBody, UpdateVendorBody, VendorBatchQuery, VendorListQuery } from "../types/createVendorBody";
 import { VendorAuthRequest } from "../types/authRequest";
 import { handleError, handleVendorError } from "../utils/handleError";
 import { dispatchOutletEvents, outletEvent } from "../utils/outletEvents";
@@ -75,8 +75,9 @@ export const getVendorById = async (
 
 export const getAllVendors = async (req: VendorAuthRequest, res: Response): Promise<Response> => {
   try {
-    const { offset, limit }: VendorListQuery = res.locals.validatedQuery;
-    const filter = visibleOutlets(req);
+    const { offset, limit, approval }: VendorListQuery = res.locals.validatedQuery;
+    if (approval && req.viewerRole !== "admin") return handleError(res, "Admin access required", 403);
+    const filter = { ...visibleOutlets(req), ...(approval ? { approval } : {}) };
     const live = req.viewerRole === "admin" || wantsLive(req);
     const body = await readPublic(allOutlets, `${offset}:${limit}`, live, async () => {
       const [vendors, total] = await Promise.all([
@@ -139,12 +140,19 @@ const setVendorActivation = async (
   if (!req.vendorUserId) return handleError(res, "Authentication required", 401);
   try {
     const vendor = await VendorDB.findOneAndUpdate(
-      { _id: req.params.vendorId, user: req.vendorUserId, ownerDeleted: { $ne: true } },
+      { _id: req.params.vendorId, user: req.vendorUserId, ownerDeleted: { $ne: true },
+        ...(isActive ? { approval: "approved" } : {}) },
       { $set: isActive ? { isActive: true } : { isActive: false, isOpen: false },
         $push: { pendingEvents: outletEvent("updated") } },
       { returnDocument: "after", runValidators: true }
     ).select(publicFields);
-    if (!vendor) return handleError(res, "Owned outlet not found", 404);
+    if (!vendor) {
+      const waiting = isActive && await VendorDB.exists({
+        _id: req.params.vendorId, user: req.vendorUserId, ownerDeleted: { $ne: true },
+      });
+      return waiting ? handleError(res, "An admin has to approve this outlet first", 409)
+        : handleError(res, "Owned outlet not found", 404);
+    }
     await clearOutletPages(req.params.vendorId);
     void dispatchOutletEvents();
     return res.status(200).json({ success: true, message: `Vendor ${isActive ? "activated" : "deactivated"} successfully`, vendor });
@@ -158,6 +166,29 @@ export const activateVendor = (req: VendorAuthRequest<{ vendorId: string }>, res
 
 export const deactivateVendor = (req: VendorAuthRequest<{ vendorId: string }>, res: Response): Promise<Response> =>
   setVendorActivation(req, res, false);
+
+export const decideOutletApproval = async (
+  req: VendorAuthRequest<{ vendorId: string }, OutletApprovalBody>, res: Response
+): Promise<Response> => {
+  try {
+    const { approval } = req.body, outlet = { _id: req.params.vendorId, ownerDeleted: { $ne: true } };
+    const changed = await VendorDB.findOneAndUpdate(
+      { ...outlet, approval: { $ne: approval } },
+      { $set: { approval, ...(approval === "rejected" ? { isActive: false, isOpen: false } : {}) },
+        $push: { pendingEvents: outletEvent(approval) } },
+      { returnDocument: "after", runValidators: true }
+    ).select(publicFields);
+    const vendor = changed ?? await VendorDB.findOne(outlet).select(publicFields);
+    if (!vendor) return handleError(res, "Outlet not found", 404);
+    if (changed) {
+      await clearOutletPages(req.params.vendorId);
+      void dispatchOutletEvents();
+    }
+    return res.status(200).json({ success: true, message: `Outlet ${approval}`, vendor });
+  } catch (error: unknown) {
+    return handleVendorError(res, error);
+  }
+};
 
 export const updateVendorStatus = async (
   req: VendorAuthRequest<{ vendorId: string }, { isOpen: boolean }>, res: Response

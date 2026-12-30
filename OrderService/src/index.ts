@@ -1,21 +1,28 @@
 import express, { ErrorRequestHandler, Express } from "express";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
-dotenv.config();
+import mongoose from "mongoose";
+dotenv.config({ quiet: true });
 
-import { getMenuServiceUrl, getOrderLimit, getPaymentMinutes, getPort, getRabbitMqUrl, getVendorServiceUrl } from "./utils/config";
-import connectDB from "./config/dbconfig";
-import { consumeEvents } from "./config/eventQueue";
-import { connectRabbitMq } from "./config/rabbitmq";
-import { connectRedis } from "./config/redis";
+import { errorName, logger } from "./utils/logger";
+import {
+  checkSecrets, getMenuServiceUrl, getOrderLimit, getPaymentMinutes, getPort, getRabbitMqUrl, getVendorServiceUrl, SettingError,
+} from "./utils/config";
+import connectDB, { isDatabaseReady } from "./config/dbconfig";
+import { consumeEvents, stopConsuming } from "./config/eventQueue";
+import { closeRabbitMq, connectRabbitMq } from "./config/rabbitmq";
+import { closeRedis, connectRedis } from "./config/redis";
 import OrderDB from "./models/Order";
 import { startOrderEventRetries } from "./utils/orderEvents";
 import { handleEvent } from "./controllers/eventController";
 import { startOrderExpiry } from "./utils/orderExpiry";
 import router from "./routes/orderRouter";
+import { logRequests } from "./middlewares/requestLog";
+import { serveUntilStopped, startOperations } from "./utils/operations";
 
 export const createApp = (): Express => {
   const app = express();
+  app.use(logRequests);
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
@@ -28,7 +35,7 @@ export const createApp = (): Express => {
       res.status(status).json({ success: false, message: "Invalid request body" });
       return;
     }
-    console.error("Order request failed", error instanceof Error ? error.name : "Unknown error");
+    logger.error({ reason: errorName(error) }, "Order request failed");
     res.status(500).json({ success: false, message: "Internal server error" });
   };
   app.use(handleRequestError);
@@ -37,12 +44,13 @@ export const createApp = (): Express => {
 
 const start = async (): Promise<void> => {
   const port = getPort();
-  if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
+  checkSecrets();
   getVendorServiceUrl();
   getMenuServiceUrl();
   getRabbitMqUrl();
   getOrderLimit();
   getPaymentMinutes();
+  startOperations(isDatabaseReady);
   connectRedis();
   await connectDB();
   await OrderDB.init();
@@ -55,14 +63,21 @@ const start = async (): Promise<void> => {
       "munchmap.users": ["user.deleted"], "munchmap.outlets": ["outlet.removed"], "munchmap.payments": ["payment.succeeded"],
     },
   });
-  createApp().listen(port, () => {
-    console.log(`Order service is running on port ${port}`);
+  const server = createApp().listen(port, (error?: Error) => {
+    if (error) throw error;
+    logger.info(`Order service is running on port ${port}`);
+  });
+  serveUntilStopped(server, async () => {
+    await stopConsuming();
+    await closeRabbitMq();
+    await mongoose.disconnect();
+    closeRedis();
   });
 };
 
 if (require.main === module) {
   start().catch((error: unknown) => {
-    console.error("Order service startup failed", error instanceof Error ? error.name : "Unknown error");
+    logger.error({ reason: error instanceof SettingError ? error.message : errorName(error) }, "Order service startup failed");
     process.exitCode = 1;
   });
 }

@@ -7,6 +7,7 @@ export interface PaymentEvent {
   eventId: string;
   type: "succeeded" | "refunded";
   amountPaise: number;
+  requestId?: string;
   occurredAt: Date;
 }
 
@@ -17,6 +18,7 @@ export interface Refund {
   refundId?: string;
   attempts: number;
   nextAttemptAt?: Date;
+  requestId?: string;
 }
 
 export interface Payment {
@@ -50,12 +52,14 @@ const RefundSchema = new Schema<Refund>({
   refundId: { type: String },
   attempts: { type: Number, default: 0 },
   nextAttemptAt: { type: Date },
+  requestId: { type: String },
 }, { _id: false });
 
 const PaymentEventSchema = new Schema<PaymentEvent>({
   eventId: { type: String, required: true },
   type: { type: String, required: true },
   amountPaise: paise,
+  requestId: { type: String },
   occurredAt: { type: Date, required: true },
 }, { _id: false });
 
@@ -86,6 +90,7 @@ const PaymentSchema = new Schema<Payment>({
 PaymentSchema.index({ providerOrderId: 1 },
   { unique: true, partialFilterExpression: { providerOrderId: { $exists: true } } });
 PaymentSchema.index({ status: 1, _id: -1 });
+PaymentSchema.index({ "refunds.status": 1 }, { sparse: true });
 PaymentSchema.index({ nextCheckAt: 1 }, { sparse: true });
 PaymentSchema.index({ "refunds.nextAttemptAt": 1 }, { sparse: true });
 PaymentSchema.index({ "pendingEvents.eventId": 1 }, { sparse: true });

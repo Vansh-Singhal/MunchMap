@@ -1,6 +1,7 @@
 import OrderDB, { Canceller, OrderStatus } from "../models/Order";
 import { orderChangeSchema } from "../types/events";
 import { dispatchOrderEvents, orderEvent, paymentRejectedEvent } from "../utils/orderEvents";
+import { logger } from "../utils/logger";
 
 const cancelOpenOrders = async (
   owner: { user: string } | { vendor: string }, open: OrderStatus[], cancelledBy: Canceller
@@ -17,7 +18,7 @@ const confirmPaidOrder = async (orderId: string, amountPaise: number): Promise<v
     const order = await OrderDB.findById(orderId).select("status confirmedAt");
     if (!order) throw new Error("Paid order not found");
     if (order.confirmedAt) return;
-    console.error("Payment rejected for order", orderId, order.status);
+    logger.error({ orderId, status: order.status }, "Payment rejected");
     await OrderDB.updateOne({ _id: orderId }, { $push: { pendingEvents: paymentRejectedEvent(order.status) } });
   }
   void dispatchOrderEvents();

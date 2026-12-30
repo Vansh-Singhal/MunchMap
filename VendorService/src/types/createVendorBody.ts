@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { outletApprovals } from "../models/Vendor";
 
 // Runtime schemas also define the TypeScript contracts, keeping both in sync.
 // No arbitrary text-length or country-specific phone restrictions are imposed.
@@ -21,6 +22,7 @@ export const updateVendorSchema = createVendorSchema.partial().refine(
   "Provide at least one outlet detail to update"
 );
 export const vendorStatusSchema = z.strictObject({ isOpen: z.boolean() });
+export const outletApprovalSchema = z.strictObject({ approval: z.enum(["approved", "rejected"]) });
 export const vendorIdSchema = z.strictObject({
   vendorId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid outlet ID"),
 });
@@ -41,9 +43,11 @@ const integerQuery = (minimum: number, maximum = Number.MAX_SAFE_INTEGER) => z.s
 export const vendorListSchema = z.strictObject({
   offset: integerQuery(0).default(0),
   limit: integerQuery(1, 50).default(10),
+  approval: z.enum(outletApprovals).optional(),
 });
 
 export type CreateVendorBody = z.infer<typeof createVendorSchema>;
 export type UpdateVendorBody = z.infer<typeof updateVendorSchema>;
+export type OutletApprovalBody = z.infer<typeof outletApprovalSchema>;
 export type VendorBatchQuery = z.infer<typeof vendorBatchSchema>;
 export type VendorListQuery = z.infer<typeof vendorListSchema>;
