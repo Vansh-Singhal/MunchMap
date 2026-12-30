@@ -1,5 +1,6 @@
 import axios from "axios";
 import { APIErrorResponse, ValidationIssue } from "../../types/apiError.types";
+import { errorName, logger } from "../../utils/logger";
 
 const isValidationIssue = (value: unknown): value is ValidationIssue => {
   return typeof value === "object" && value !== null &&
@@ -10,7 +11,8 @@ const isValidationIssue = (value: unknown): value is ValidationIssue => {
 export const handleError = (error: unknown): APIErrorResponse => {
   if (axios.isAxiosError<unknown>(error)) {
     // Do not log Axios request objects: they contain forwarded credentials.
-    console.error("Downstream request failed", error.response?.status ?? "unavailable");
+    const status = error.response?.status;
+    logger[status && status < 500 ? "info" : "error"]({ status: status ?? "unavailable" }, "Downstream request failed");
     const data = error.response?.data;
     if (typeof data === "object" && data !== null) {
       const response: APIErrorResponse = {
@@ -24,7 +26,7 @@ export const handleError = (error: unknown): APIErrorResponse => {
       return response;
     }
   } else {
-    console.error("Gateway request failed", error instanceof Error ? error.name : "Unknown error");
+    logger.error({ reason: errorName(error) }, "Gateway request failed");
   }
   return { success: false, message: "Internal server error" };
 };
