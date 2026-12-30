@@ -1,7 +1,6 @@
 import express, { ErrorRequestHandler, Express } from "express";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
-import cors from "cors";
 dotenv.config();
 
 import { getPort } from "./utils/config";
@@ -12,7 +11,6 @@ import adminRoutes from "./routes/adminRoutes";
 
 export const createApp = (): Express => {
   const app = express();
-  app.use(cors({ origin: "*", credentials: true }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
