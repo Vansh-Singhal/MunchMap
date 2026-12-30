@@ -19,7 +19,10 @@ export const userServiceUrl = (): string => {
 };
 
 export const userRequestOptions = (ctx: GQLContext) => ({
-  headers: { Cookie: buildCookieHeader(ctx.cookies) },
+  headers: {
+    Cookie: buildCookieHeader(ctx.cookies),
+    ...(ctx.clientAddress ? { "X-Forwarded-For": ctx.clientAddress } : {}),
+  },
   withCredentials: true,
   timeout: 5000,
 });
