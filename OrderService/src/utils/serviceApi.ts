@@ -1,3 +1,5 @@
+import { getRequestId } from "./logger";
+
 export class ServiceApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
@@ -6,6 +8,7 @@ export const fetchService = async (url: string, resource: string, token?: string
   try {
     const response = await fetch(url, {
       headers: {
+        "X-Request-Id": getRequestId(),
         "Cache-Control": "no-cache",
         ...(token ? { Cookie: `token=${encodeURIComponent(token)}` } : {}),
       },

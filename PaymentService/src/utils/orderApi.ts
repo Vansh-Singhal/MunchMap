@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getOrderServiceUrl } from "./config";
+import { getRequestId } from "./logger";
 
 export class OrderApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
@@ -25,7 +26,7 @@ export const fetchOwnOrder = async (orderId: string, token: string): Promise<Pay
   let response: Response;
   try {
     response = await fetch(`${getOrderServiceUrl()}/${encodeURIComponent(orderId)}`, {
-      headers: { Cookie: `token=${encodeURIComponent(token)}` }, signal: AbortSignal.timeout(5000),
+      headers: { Cookie: `token=${encodeURIComponent(token)}`, "X-Request-Id": getRequestId() }, signal: AbortSignal.timeout(5000),
     });
   } catch {
     throw new OrderApiError(503, "Order service unavailable");
