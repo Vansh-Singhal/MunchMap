@@ -3,8 +3,10 @@ import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 dotenv.config();
 
-import { getPort } from "./utils/config";
+import { getCacheSeconds, getPort } from "./utils/config";
 import connectDB from "./config/dbconfig";
+import { connectRedis } from "./config/redis";
+import { reportCacheUse } from "./utils/publicCache";
 import router from "./routes/vendorRoutes";
 
 export const createApp = (): Express => {
@@ -31,6 +33,9 @@ export const createApp = (): Express => {
 const start = async (): Promise<void> => {
   const port = getPort();
   if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
+  getCacheSeconds();
+  connectRedis();
+  reportCacheUse();
   await connectDB();
   createApp().listen(port, () => {
     console.log(`Vendor service is running on port ${port}`);
