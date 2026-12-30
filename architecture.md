@@ -16,7 +16,7 @@ MunchMap is a multi-service backend in a single repository. Each implemented app
 | `MenuService/` | Food catalog | Menu items, descriptions, prices, categories, image URLs, and availability |
 | `OrderService/` | Orders and fulfillment | Order records, ordered-item snapshots, totals, order numbers, retrieval, and status transitions |
 | `NotificationService/` | Telling people about events | In-app notifications, read state, email texts, sending, and retries |
-| `PaymentService/` | Payment domain placeholder | Future payment functionality, once its requirements and integration are agreed |
+| `PaymentService/` | Payments and refunds | Payment records, provider adapters, webhooks, refunds, and checks for missed payments |
 
 **STRICTLY preserve domain ownership.** Do not put order business logic in the gateway or menu service, account operations in the vendor service, or payment processing in an unrelated controller.
 
@@ -42,19 +42,22 @@ flowchart TD
     Notification -->|Recipient lookups with a service key| User
     Notification -->|Owner lookups with a service key| Vendor
     Notification --> Mongo
-    User & Vendor & Menu & Order & Notification -->|Publish events| Rabbit[(RabbitMQ)]
+    User & Vendor & Menu & Order & Payment & Notification -->|Publish events| Rabbit[(RabbitMQ)]
     Rabbit -->|Live events| Gateway
-    Rabbit -->|Durable queues| Vendor & Order & Notification
+    Rabbit -->|Durable queues| Vendor & Order & Payment & Notification
     Gateway --> Redis[(Redis)]
     User -->|Attempt limits| Redis
     Vendor -->|Public page cache| Redis
     Menu -->|Public page cache| Redis
     Order -->|Order limits| Redis
-    User & Vendor & Menu & Order & Notification -->|Ended logins| Redis
-    Payment[PaymentService - placeholder]
+    User & Vendor & Menu & Order & Payment & Notification -->|Ended logins| Redis
+    Gateway -->|Implemented REST delegation| Payment[PaymentService]
+    Payment -->|Order amount and status with the student's login| Order
+    Payment --> Mongo
+    Payment <-->|Checkout orders, refunds, signed webhooks| Provider[Payment provider]
 ```
 
-User/auth/admin, vendor, menu, order, and notification operations are exposed through GraphQL. The client arrows describe API access, not an existing frontend. The gateway uses REST adapters, not Apollo Federation.
+User/auth/admin, vendor, menu, order, payment, and notification operations are exposed through GraphQL. The client arrows describe API access, not an existing frontend. The gateway uses REST adapters, not Apollo Federation.
 
 ## 2. Domain service layout: follow STRICTLY
 
@@ -76,7 +79,7 @@ User/auth/admin, vendor, menu, order, and notification operations are exposed th
     middlewares/          Every other service's spelling
 ```
 
-The middleware folders above are service-specific alternatives, not two folders to create in every service. `VendorService`, `MenuService`, `OrderService`, and `NotificationService` use `middlewares/`; `UserService` uses `middleware/`. `PaymentService` has no `src` implementation. Preserve the established spelling in each existing service rather than creating parallel folders or renaming them incidentally.
+The middleware folders above are service-specific alternatives, not two folders to create in every service. `VendorService`, `MenuService`, `OrderService`, `PaymentService`, and `NotificationService` use `middlewares/`; `UserService` uses `middleware/`. PaymentService also has `src/providers/`, which holds one adapter per payment provider behind the `PaymentProvider` type. Preserve the established spelling in each existing service rather than creating parallel folders or renaming them incidentally.
 
 | Location | Responsibility | Placement rule |
 | --- | --- | --- |
@@ -115,6 +118,7 @@ Gateway/src/
       vendor.schema.ts
       menu.schema.ts
       order.schema.ts
+      payment.schema.ts
       notification.schema.ts
       index.ts
     resolvers/
@@ -124,6 +128,7 @@ Gateway/src/
       vendor.resolver.ts
       menu.resolver.ts
       order.resolver.ts
+      payment.resolver.ts
       notification.resolver.ts
       index.ts
     loaders/
@@ -133,6 +138,7 @@ Gateway/src/
       vendor.api.ts
       menu.api.ts
       order.api.ts
+      payment.api.ts
       notification.api.ts
     utils/
       buildCookieHeader.ts
@@ -148,6 +154,7 @@ Gateway/src/
     vendor.types.ts
     menu.types.ts
     order.types.ts
+    payment.types.ts
     notification.types.ts
     event.types.ts
     apiError.types.ts
@@ -251,9 +258,9 @@ Keep runtime values in environment configuration and existing configuration modu
 
 Each service owns its dependency manifest, lockfile, compiler configuration, and Dockerfile. Container orchestration belongs in root `docker-compose.yaml`. Do not assume a root npm workspace exists. Redis holds shared limit counters ("Request protection"), copies of public pages ("Caching"), and the times at which logins were ended ("Ended logins"); other uses need agreement. RabbitMQ carries the events listed in section 5.
 
-Gateway, UserService, VendorService, MenuService, OrderService, and NotificationService expose `typecheck` (`tsc --noEmit`), runnable with `npm --prefix <Service> run typecheck` or `pnpm --dir <Service> typecheck`. Dependency installation remains `npm ci` using the existing npm lockfiles. Their local `pnpm-workspace.yaml` files disable automatic dependency replacement before script execution; they do not create a shared root workspace. Add explicit portable exported types when necessary, rather than weakening compiler settings.
+Gateway, UserService, VendorService, MenuService, OrderService, PaymentService, and NotificationService expose `typecheck` (`tsc --noEmit`), runnable with `npm --prefix <Service> run typecheck` or `pnpm --dir <Service> typecheck`. Dependency installation remains `npm ci` using the existing npm lockfiles. Their local `pnpm-workspace.yaml` files disable automatic dependency replacement before script execution; they do not create a shared root workspace. Add explicit portable exported types when necessary, rather than weakening compiler settings.
 
-All six applications use two-stage Node 22 images, production-only runtime dependencies, and a non-root runtime user. Compose runs the gateway with `NODE_ENV=development` so that schema tools work locally. Root Compose is currently for local development: VendorService is published at `localhost:3001` (container port 3000), UserService at `localhost:3002`, MenuService at `localhost:3003`, OrderService at `localhost:3004`, and Gateway at `localhost:3000`. Gateway receives all four internal service base URLs; MenuService receives the VendorService base URL for outlet lookups; OrderService receives the VendorService and MenuService base URLs. Compose uses ordinary startup dependencies without health checks or readiness conditions; container startup order does not guarantee database or API readiness. UserService, VendorService, MenuService, and OrderService share a development-only JWT key fallback so local startup needs no extra environment setup; `JWT_KEY` can override it. Production configuration and hardening are deferred until explicitly requested by the user. Never commit a real signing key.
+All seven applications use two-stage Node 22 images, production-only runtime dependencies, and a non-root runtime user. Compose runs the gateway with `NODE_ENV=development` so that schema tools work locally. Root Compose is currently for local development: VendorService is published at `localhost:3001` (container port 3000), UserService at `localhost:3002`, MenuService at `localhost:3003`, OrderService at `localhost:3004`, and Gateway at `localhost:3000`. Gateway receives all four internal service base URLs; MenuService receives the VendorService base URL for outlet lookups; OrderService receives the VendorService and MenuService base URLs. Compose uses ordinary startup dependencies without health checks or readiness conditions; container startup order does not guarantee database or API readiness. UserService, VendorService, MenuService, and OrderService share a development-only JWT key fallback so local startup needs no extra environment setup; `JWT_KEY` can override it. Production configuration and hardening are deferred until explicitly requested by the user. Never commit a real signing key.
 
 ### Request protection: follow STRICTLY
 
@@ -289,7 +296,7 @@ All six applications use two-stage Node 22 images, production-only runtime depen
 
 For code changes, run the affected implemented service's `npm run build` and relevant checks for the behavior changed. Gateway contract changes need validation on both sides of the HTTP boundary. Report pre-existing failures and unavailable checks accurately; do not weaken compiler rules or claim unperformed verification.
 
-`UserService`, `VendorService`, `MenuService`, `OrderService`, and `NotificationService` have Node's built-in test runner and focused MongoDB integration tests under `tests/`; `npm test` builds the service and runs them against a temporary MongoDB process using `mongodb-memory-server-core`. Each service pins that MongoDB version in the `config.mongodbMemoryServer` field of its `package.json`; the first run downloads the binary to a shared user cache. Gateway's `npm test` builds it and tests account, vendor, menu, and order GraphQL-to-HTTP contracts against a local HTTP test server, including cookie forwarding, pagination, errors, and public field visibility. ESLint, Prettier, and a CI pipeline are not configured. Keep project-purpose content in `Readme.md`, and architecture, code placement, and contributor rules in this file. Root `AGENTS.md` directs agents to this document.
+`UserService`, `VendorService`, `MenuService`, `OrderService`, `PaymentService`, and `NotificationService` have Node's built-in test runner and focused MongoDB integration tests under `tests/`; `npm test` builds the service and runs them against a temporary MongoDB process using `mongodb-memory-server-core`. Each service pins that MongoDB version in the `config.mongodbMemoryServer` field of its `package.json`; the first run downloads the binary to a shared user cache. Gateway's `npm test` builds it and tests account, vendor, menu, and order GraphQL-to-HTTP contracts against a local HTTP test server, including cookie forwarding, pagination, errors, and public field visibility. ESLint, Prettier, and a CI pipeline are not configured. Keep project-purpose content in `Readme.md`, and architecture, code placement, and contributor rules in this file. Root `AGENTS.md` directs agents to this document.
 
 ### UserService-specific rules
 
@@ -375,7 +382,9 @@ All paths are relative to `/api/menu`:
 - Orders embed item snapshots and the outlet name, which stay readable after an outlet is renamed or deactivated. Orders placed before the outlet name was saved return it empty. Money persists as integer `pricePaise` and `totalPaise`; responses return rupee `price` and `totalPrice` with `currency: "INR"` through model serialization.
 - `orderNumber` is unique across all outlets. `dailyNumber` restarts at 1 for each outlet at midnight India time, and `orderDate` stores that India calendar date. Both use atomic counters in the `counters` collection; a failed save can leave a gap.
 - Students see their own orders, vendors see orders for the outlet resolved through VendorService `GET /me`, and admins can read all orders but not change them. Orders outside the viewer's access return 404.
-- Status changes filter atomically by order, owner, and allowed current status; a conflicting change returns 409. Vendors accept, complete, or cancel. Students cancel only before acceptance. `confirmed` is reserved for future payment integration and no endpoint sets it.
+- Status changes filter atomically by order, owner, and allowed current status; a conflicting change returns 409. Vendors accept, complete, or cancel. Students cancel only before acceptance. Only a `payment.succeeded` event with the exact order total sets `confirmed`; no endpoint does.
+- An order must be paid for before its outlet can see it. `paymentDueAt` tells the student how long payment can be started (`ORDER_PAYMENT_MINUTES`, 15); five minutes later an unpaid order is cancelled by the system. A payment that arrives for a cancelled order is answered with `order.payment_rejected`, which returns the money. Orders that cost nothing are confirmed at once, and totals below ₹1 are refused because the provider cannot charge them.
+- Upgrading a database with older `pending` orders cancels them, because they were never paid for.
 - Startup requires `JWT_KEY`, `VENDOR_SERVICE_URL`, `MENU_SERVICE_URL`, and `RABBITMQ_URL`, then awaits MongoDB before listening. `MONGO_DB_NAME` defaults to `orderdb`. Prototype order records are not migrated.
 - The gateway allows 15 seconds for order placement because it depends on nested service lookups; other order calls keep the five-second timeout.
 
@@ -393,11 +402,35 @@ All paths are relative to `/api/orders`:
 | `PATCH /:orderId/status` | Owning vendor | Set `accepted`, `completed`, or `cancelled` |
 | `PATCH /:orderId/cancel` | Owning student | Cancel a pending or confirmed order |
 
+### PaymentService-specific rules: follow STRICTLY
+
+- `PAYMENT_PROVIDER` must be set to `razorpay` or `sandbox`; there is no default. The sandbox moves no money: `payInSandbox` makes a pretend payment that goes through the same signed-webhook code. It does not exist while a real provider is active. Razorpay keys other than test keys are refused unless `ALLOW_LIVE_PAYMENTS=true`.
+- There is one payment per order, enforced by a unique index. The amount comes from OrderService, read with the student's login, and never from the client. Store and compare integer paise only.
+- Only a capture reported by the provider counts as payment: a webhook signed over the exact body bytes, or the provider's answer to a direct question. Never trust the browser saying it paid. Card data never reaches this system.
+- `recordCapture` is the single entry for captures and is safe to repeat. An exact amount publishes `payment.succeeded`; a wrong amount is set to `review` and logged; a capture for a closed order, or a second one for the same order, is refunded.
+- `order.cancelled` and `order.payment_rejected` return the full captured amount. Refunds are saved first and sent by a retrying worker with one idempotency key per payment. After 24 failed attempts, or a refusal, the status becomes `refund_failed` and a person must act. Admins find these with `getAllPayments(input: { status: refund_failed })`, and wrong amounts with `status: review`.
+- Webhooks can get lost, so unpaid payments are checked with the provider after one minute and then less and less often for a day.
+- Money goes to the platform's account. Paying outlets out, partial refunds, and cash are not implemented.
+- In deployment, expose only `POST /api/payments/webhooks/razorpay` of this service to the internet, through the reverse proxy and without changing the body. Subscribe it to `payment.captured`, `order.paid`, and `refund.failed`.
+- Payment records are kept when an account is deleted. They contain IDs and amounts but no names, emails, or card details.
+
+#### Payment REST endpoints
+
+All paths are relative to `/api/payments`:
+
+| Method and path | Access | Purpose |
+| --- | --- | --- |
+| `POST /` | Student | Start paying for an own pending order; repeating returns the same checkout |
+| `POST /sandbox` | Student, sandbox only | Pretend to pay |
+| `GET /order/:orderId` | Paying student or admin | Payment and refund state |
+| `GET /?offset=0&limit=10&status=review` | Admin | List payments |
+| `POST /webhooks/razorpay` | Provider signature | Receive provider events |
+
 ### NotificationService-specific rules
 
 - One notification exists per source event and person, enforced by a unique index, so a repeated event has no effect. Notifications are kept for 90 days.
-- Vendors are told about new orders and cancellations by the student or system. Students are told about acceptance, completion, and cancellations they did not make. Texts live in `utils/orderMessages.ts`.
-- Email is sent for accepted and cancelled orders and for password changes. Sending is separate from handling the event: the email state is saved with the notification, claimed for two minutes, and retried with growing delays. Mail older than one hour is not sent. A refused address is not retried. A crash between sending and saving can repeat an email; the message ID stays the same.
+- Vendors are told about paid orders and about cancellations of those by the student or system, never about unpaid orders. Students are told about confirmation, acceptance, completion, refunds, and cancellations they did not make. Texts live in `utils/orderMessages.ts`.
+- Email is sent for confirmed, accepted, and cancelled paid orders, refunds, and password changes. Sending is separate from handling the event: the email state is saved with the notification, claimed for two minutes, and retried with growing delays. Mail older than one hour is not sent. A refused address is not retried. A crash between sending and saving can repeat an email; the message ID stays the same.
 - Emails contain text and HTML; escape every value used in HTML. Email is off when `SMTP_URL` is empty. Compose sends to Mailpit, a local mail catcher readable at `http://localhost:8025`, and nothing leaves the machine.
 - Startup requires `JWT_KEY`, `USER_SERVICE_URL`, `VENDOR_SERVICE_URL`, `NOTIFICATION_SERVICE_KEY`, and `RABBITMQ_URL`. `MONGO_DB_NAME` defaults to `notificationdb`.
 
@@ -414,7 +447,7 @@ All paths are relative to `/api/notifications` and return only the logged-in acc
 
 ## 5. Persistence and domain behavior
 
-Compose runs a shared MongoDB instance with persistent `mongo_data` storage. Default logical databases are `userdb` for user, `vendordb` for vendor, `menudb` for menu, `orderdb` for orders, and `notificationdb` for notifications. These settings do not authorize cross-domain database access.
+Compose runs a shared MongoDB instance with persistent `mongo_data` storage. Default logical databases are `userdb` for user, `vendordb` for vendor, `menudb` for menu, `orderdb` for orders, `paymentdb` for payments, and `notificationdb` for notifications. These settings do not authorize cross-domain database access.
 
 Models relate records through ObjectIds: vendors associate with users, menus have a vendor field, and orders record user/vendor IDs and embedded item snapshots. MenuService resolves outlet ownership and public visibility through VendorService HTTP endpoints. OrderService checks outlets and menu items over HTTP when an order is placed; no cross-service Mongoose population is used.
 
@@ -423,9 +456,8 @@ The current order transitions are:
 ```mermaid
 stateDiagram-v2
     [*] --> pending: Create
-    pending --> accepted: Vendor
-    pending --> cancelled: Student or vendor
-    pending --> confirmed: Reserved for payments
+    pending --> confirmed: Payment
+    pending --> cancelled: Student, or system when unpaid
     confirmed --> accepted: Vendor
     confirmed --> cancelled: Student or vendor
     accepted --> completed: Vendor
@@ -438,15 +470,16 @@ Work that the user waits for happens over HTTP. RabbitMQ only announces changes 
 
 | Exchange | Events | Published by | Received by |
 | --- | --- | --- | --- |
-| `munchmap.orders` | `order.created`, `order.accepted`, `order.completed`, `order.cancelled` | OrderService | Gateway, NotificationService |
+| `munchmap.orders` | `order.created`, `order.confirmed`, `order.accepted`, `order.completed`, `order.cancelled`, `order.payment_rejected` | OrderService | Gateway, NotificationService, PaymentService (last two) |
 | `munchmap.outlets` | `outlet.updated`, `outlet.removed` | VendorService | Gateway, OrderService (`outlet.removed`) |
 | `munchmap.menus` | `menu.updated` | MenuService | Gateway |
 | `munchmap.users` | `user.deleted`, `user.password_changed` | UserService | Gateway, VendorService, OrderService, NotificationService |
+| `munchmap.payments` | `payment.succeeded`, `payment.refunded` | PaymentService | OrderService, NotificationService |
 | `munchmap.notifications` | `notification.created` | NotificationService | Gateway |
 
 **Publishing**
 
-- Every message contains `eventId`, `type`, `occurredAt`, and record IDs. Order events add the status, numbers, outlet name, and `cancelledBy` (`student`, `vendor`, or `system`). Never put names, emails, or other personal data in an event.
+- Every message contains `eventId`, `type`, `occurredAt`, and record IDs. Order events add the status, numbers, outlet name, `confirmed` (whether it was ever paid for), and `cancelledBy` (`student`, `vendor`, or `system`). Never put names, emails, or other personal data in an event.
 - Each event is stored in the record's `pendingEvents` in the same write as the change, and removed after the broker confirms it. Unsent events are retried every five seconds, so a RabbitMQ outage delays events without failing requests.
 - Delivery is at least once. Consumers must tolerate repeated or out-of-order events, using `eventId` where repetition matters.
 
@@ -457,6 +490,7 @@ Work that the user waits for happens over HTTP. RabbitMQ only announces changes 
 
 **Live updates**
 
+- `outletOrderUpdated` starts with payment. The gateway passes an order event to the outlet only when `confirmed` is true.
 - Each gateway instance reads events through its own temporary queue and serves `orderUpdated`, `outletOrderUpdated`, `outletUpdated`, `menuUpdated`, and `notificationReceived` at `/graphql` over WebSocket (`graphql-transport-ws`). Access is checked when subscribing, and every update reloads the record from its service with the subscriber's cookie. A hidden outlet or item arrives as `success: false` without details.
 - Live updates are not replayed: events that arrive while a client or gateway is disconnected are missed, so clients must reload after reconnecting.
 - WebSocket connections serve subscriptions only. Browser origins must match the gateway host or be listed in `ALLOWED_ORIGINS`. The gateway runs without live updates when `RABBITMQ_URL` is unset.
@@ -465,9 +499,8 @@ Transition enforcement belongs in `OrderService/src/controllers/orderController.
 
 ## 6. Existing limitations: do not mistake these for architectural rules
 
-- Orders can be accepted without payment because payment processing does not exist yet.
+- The Razorpay adapter is tested against a local imitation of its API, not against Razorpay itself.
 - Browsers may block the login cookie when the website and the gateway are on unrelated domains. Host them under one parent domain.
 - `npm start` uses `ts-node`; implemented Dockerfiles build and run `dist/index.js`. Development/production script and Docker separation remain existing TODOs.
-- `PaymentService` has no application code or build script and is absent from Compose. Do not infer a provider, webhook contract, or payment workflow from the placeholder.
 
 Correct these only within the authorized task. When requirements or intended semantics are unclear, ask the user instead of inventing behavior or changing service boundaries.

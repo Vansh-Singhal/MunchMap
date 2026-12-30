@@ -112,6 +112,7 @@ services:
       JWT_KEY: ${JWT_KEY:-munchmap-local-development-key}
       VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
       MENU_SERVICE_URL: http://menu:3000/api/menu
+      ORDER_PAYMENT_MINUTES: ${ORDER_PAYMENT_MINUTES:-15}
       RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
       REDIS_URL: redis://:${REDIS_PASSWORD:-munchmap-local}@redis:6379
     
@@ -121,6 +122,35 @@ services:
       - redis
       - vendor
       - menu
+
+  payment:
+    build:
+      context: ./PaymentService
+      dockerfile: dockerfile
+
+    container_name: payment-service
+
+    ports:
+      - "127.0.0.1:3006:3000"
+
+    environment:
+      MONGO_URI: mongodb://admin:admin@mongo-db:27017/paymentdb?authSource=admin
+      MONGO_DB_NAME: paymentdb
+      JWT_KEY: ${JWT_KEY:-munchmap-local-development-key}
+      ORDER_SERVICE_URL: http://order:3000/api/orders
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:-munchmap-local}@redis:6379
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:-sandbox}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      ALLOW_LIVE_PAYMENTS: ${ALLOW_LIVE_PAYMENTS:-false}
+
+    depends_on:
+      - mongo-db
+      - rabbitmq
+      - redis
+      - order
 
   mailpit:
     image: axllent/mailpit:v1.35.1
@@ -174,6 +204,7 @@ services:
       VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
       MENU_SERVICE_URL: http://menu:3000/api/menu
       ORDER_SERVICE_URL: http://order:3000/api/orders
+      PAYMENT_SERVICE_URL: http://payment:3000/api/payments
       NOTIFICATION_SERVICE_URL: http://notification:3000/api/notifications
       RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
       REDIS_URL: redis://:${REDIS_PASSWORD:-munchmap-local}@redis:6379
@@ -185,6 +216,7 @@ services:
       - vendor
       - menu
       - order
+      - payment
       - notification
       - rabbitmq
       - redis

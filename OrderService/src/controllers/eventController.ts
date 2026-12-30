@@ -1,6 +1,6 @@
 import OrderDB, { Canceller, OrderStatus } from "../models/Order";
-import { accountEventSchema } from "../types/events";
-import { dispatchOrderEvents, orderEvent } from "../utils/orderEvents";
+import { orderChangeSchema } from "../types/events";
+import { dispatchOrderEvents, orderEvent, paymentRejectedEvent } from "../utils/orderEvents";
 
 const cancelOpenOrders = async (
   owner: { user: string } | { vendor: string }, open: OrderStatus[], cancelledBy: Canceller
@@ -10,8 +10,22 @@ const cancelOpenOrders = async (
   void dispatchOrderEvents();
 };
 
-export const handleRemoval = async (value: unknown): Promise<void> => {
-  const event = accountEventSchema.parse(value);
+const confirmPaidOrder = async (orderId: string, amountPaise: number): Promise<void> => {
+  const confirmed = await OrderDB.findOneAndUpdate({ _id: orderId, status: "pending", totalPaise: amountPaise },
+    { $set: { status: "confirmed", confirmedAt: new Date() }, $push: { pendingEvents: orderEvent("confirmed") } });
+  if (!confirmed) {
+    const order = await OrderDB.findById(orderId).select("status confirmedAt");
+    if (!order) throw new Error("Paid order not found");
+    if (order.confirmedAt) return;
+    console.error("Payment rejected for order", orderId, order.status);
+    await OrderDB.updateOne({ _id: orderId }, { $push: { pendingEvents: paymentRejectedEvent(order.status) } });
+  }
+  void dispatchOrderEvents();
+};
+
+export const handleEvent = async (value: unknown): Promise<void> => {
+  const event = orderChangeSchema.parse(value);
+  if (event.type === "payment.succeeded") return confirmPaidOrder(event.orderId, event.amountPaise);
   if (event.type === "user.deleted") {
     return cancelOpenOrders({ user: event.userId }, ["pending", "confirmed"], "student");
   }

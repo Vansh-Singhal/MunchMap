@@ -1,4 +1,5 @@
 import { Schema, model, Types } from "mongoose";
+import { getPaymentMinutes } from "../utils/config";
 
 export const orderStatuses = ["pending", "confirmed", "accepted", "completed", "cancelled"] as const;
 export type OrderStatus = typeof orderStatuses[number];
@@ -7,7 +8,7 @@ export type Canceller = "student" | "vendor" | "system";
 
 export interface PendingOrderEvent {
   eventId: string;
-  type: "created" | Exclude<OrderStatus, "pending">;
+  type: "created" | "payment_rejected" | Exclude<OrderStatus, "pending">;
   status: OrderStatus;
   cancelledBy?: Canceller;
   occurredAt: Date;
@@ -32,10 +33,14 @@ export interface Order {
   items: OrderItem[];
   totalPaise: number;
   status: OrderStatus;
+  confirmedAt?: Date;
   pendingEvents: PendingOrderEvent[];
   createdAt: Date;
   updatedAt: Date;
 }
+
+const paymentDueAt = (createdAt: Date): Date =>
+  new Date(createdAt.getTime() + getPaymentMinutes() * 60 * 1000);
 
 const paise = { type: Number, required: true, min: 0, validate: Number.isSafeInteger };
 
@@ -73,13 +78,17 @@ const OrderSchema = new Schema<Order>({
   items: { type: [OrderItemSchema], required: true },
   totalPaise: paise,
   status: { type: String, enum: orderStatuses, default: "pending", required: true },
+  confirmedAt: { type: Date },
   pendingEvents: { type: [PendingOrderEventSchema], select: false },
 }, {
   timestamps: true,
   toJSON: {
     transform: (_doc, result) => {
       const { totalPaise, pendingEvents: _events, idempotencyKey: _key, __v: _version, ...order } = result;
-      return { ...order, totalPrice: totalPaise / 100, currency: "INR" };
+      return {
+        ...order, totalPrice: totalPaise / 100, currency: "INR",
+        ...(order.status === "pending" ? { paymentDueAt: paymentDueAt(order.createdAt) } : {}),
+      };
     },
   },
 });
@@ -89,6 +98,7 @@ OrderSchema.index({ user: 1, idempotencyKey: 1 },
   { unique: true, partialFilterExpression: { idempotencyKey: { $exists: true } } });
 OrderSchema.index({ user: 1, _id: -1 });
 OrderSchema.index({ vendor: 1, _id: -1 });
+OrderSchema.index({ status: 1, createdAt: 1 });
 OrderSchema.index({ "pendingEvents.eventId": 1 }, { sparse: true });
 
 const OrderDB = model<Order>("Order", OrderSchema);

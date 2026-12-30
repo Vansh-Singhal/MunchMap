@@ -1,5 +1,6 @@
 import { Response } from "express";
-import OrderDB, { OrderStatus } from "../models/Order";
+import { QueryFilter } from "mongoose";
+import OrderDB, { Order, OrderStatus } from "../models/Order";
 import { nextSequence } from "../models/Counter";
 import { OrderAuthRequest } from "../types/authRequest";
 import { CreateOrderBody, OrderListQuery, UpdateOrderStatusBody } from "../types/orderBody";
@@ -8,6 +9,13 @@ import { fetchMenuItem } from "../utils/menuApi";
 import { indiaDate } from "../utils/orderDate";
 import { dispatchOrderEvents, orderEvent } from "../utils/orderEvents";
 import { fetchOwnOutlet, fetchPublicOutlet } from "../utils/vendorApi";
+
+const minimumPaise = 100;
+
+// Outlets only see orders that were paid for, or that they handled before payments existed.
+const visibleToOutlet = (vendor: string): QueryFilter<Order> => ({
+  vendor, $or: [{ confirmedAt: { $exists: true } }, { status: { $in: ["accepted", "completed"] } }],
+});
 
 const basketOf = (vendor: string, items: { menuItemId: unknown; quantity: number }[]): string =>
   [vendor, ...items.map(({ menuItemId, quantity }) => `${menuItemId}:${quantity}`).sort()].join();
@@ -49,6 +57,8 @@ export const createOrder = async (
       ({ menuItemId: _id, name, pricePaise, quantity }));
     const totalPaise = orderItems.reduce((sum, item) => sum + item.pricePaise * item.quantity, 0);
     if (!Number.isSafeInteger(totalPaise)) return handleError(res, "Order total is too large", 400);
+    if (totalPaise > 0 && totalPaise < minimumPaise) return handleError(res, "Order for at least ₹1", 400);
+    const free = totalPaise === 0;
 
     const orderDate = indiaDate();
     const [orderNumber, dailyNumber] = await Promise.all([
@@ -56,7 +66,10 @@ export const createOrder = async (
     ]);
     const order = await OrderDB.create({
       idempotencyKey, orderNumber, dailyNumber, orderDate, user: req.userId, vendor: vendorId, outletName: outlet.outletName,
-      items: orderItems, totalPaise, status: "pending", pendingEvents: [orderEvent("pending")],
+      items: orderItems, totalPaise,
+      ...(free
+        ? { status: "confirmed", confirmedAt: new Date(), pendingEvents: [orderEvent("pending"), orderEvent("confirmed")] }
+        : { status: "pending", pendingEvents: [orderEvent("pending")] }),
     });
     void dispatchOrderEvents();
     return res.status(201).json({ success: true, message: "Order created successfully", order });
@@ -73,9 +86,9 @@ export const createOrder = async (
   }
 };
 
-const visibleOrders = async (req: OrderAuthRequest<{ orderId: string }>) => {
+const visibleOrders = async (req: OrderAuthRequest<{ orderId: string }>): Promise<QueryFilter<Order>> => {
   if (req.role === "admin") return {};
-  if (req.role === "vendor") return { vendor: (await fetchOwnOutlet(req.cookies.token))._id };
+  if (req.role === "vendor") return visibleToOutlet((await fetchOwnOutlet(req.cookies.token))._id);
   return { user: String(req.userId) };
 };
 
@@ -91,7 +104,7 @@ export const getOrderById = async (
   }
 };
 
-const listOrders = async (filter: { user?: string; vendor?: string }, res: Response): Promise<Response> => {
+const listOrders = async (filter: QueryFilter<Order>, res: Response): Promise<Response> => {
   const { offset, limit }: OrderListQuery = res.locals.validatedQuery;
   const [orders, total] = await Promise.all([
     OrderDB.find(filter).sort({ _id: -1 }).skip(offset).limit(limit), OrderDB.countDocuments(filter),
@@ -112,25 +125,24 @@ export const getMyOrders = async (req: OrderAuthRequest, res: Response): Promise
 export const getOutletOrders = async (req: OrderAuthRequest, res: Response): Promise<Response> => {
   try {
     const outlet = await fetchOwnOutlet(req.cookies.token);
-    return await listOrders({ vendor: outlet._id }, res);
+    return await listOrders(visibleToOutlet(outlet._id), res);
   } catch (error: unknown) {
     return handleOrderError(res, error);
   }
 };
 
 const vendorTransitions: Record<UpdateOrderStatusBody["status"], OrderStatus[]> = {
-  accepted: ["pending", "confirmed"],
+  accepted: ["confirmed"],
   completed: ["accepted"],
-  cancelled: ["pending", "confirmed", "accepted"],
+  cancelled: ["confirmed", "accepted"],
 };
 
 const changeStatus = async (
-  owned: { _id: string; user?: string; vendor?: string }, from: OrderStatus[], to: OrderStatus, res: Response
+  owned: QueryFilter<Order>, actor: "student" | "vendor", from: OrderStatus[], to: OrderStatus, res: Response
 ): Promise<Response> => {
-  const cancelledBy = to !== "cancelled" ? undefined : owned.user ? "student" : "vendor";
   const order = await OrderDB.findOneAndUpdate(
     { ...owned, status: { $in: from } },
-    { $set: { status: to }, $push: { pendingEvents: orderEvent(to, cancelledBy) } },
+    { $set: { status: to }, $push: { pendingEvents: orderEvent(to, to === "cancelled" ? actor : undefined) } },
     { returnDocument: "after", runValidators: true }
   );
   if (order) {
@@ -148,7 +160,9 @@ export const updateOrderStatus = async (
   try {
     const outlet = await fetchOwnOutlet(req.cookies.token);
     const { status } = req.body;
-    return await changeStatus({ _id: req.params.orderId, vendor: outlet._id }, vendorTransitions[status], status, res);
+    return await changeStatus(
+      { _id: req.params.orderId, ...visibleToOutlet(outlet._id) }, "vendor", vendorTransitions[status], status, res
+    );
   } catch (error: unknown) {
     return handleOrderError(res, error);
   }
@@ -159,7 +173,9 @@ export const cancelMyOrder = async (
 ): Promise<Response> => {
   if (!req.userId) return handleError(res, "Authentication required", 401);
   try {
-    return await changeStatus({ _id: req.params.orderId, user: req.userId }, ["pending", "confirmed"], "cancelled", res);
+    return await changeStatus(
+      { _id: req.params.orderId, user: req.userId }, "student", ["pending", "confirmed"], "cancelled", res
+    );
   } catch (error: unknown) {
     return handleOrderError(res, error);
   }
