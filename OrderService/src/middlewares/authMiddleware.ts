@@ -3,8 +3,9 @@ import jwt from "jsonwebtoken";
 import { Types } from "mongoose";
 import { OrderAuthRequest, UserRole } from "../types/authRequest";
 import { handleError } from "../utils/handleError";
+import { isLoginRevoked } from "../utils/loginRevocation";
 
-export const protect = (req: OrderAuthRequest, res: Response, next: NextFunction): void => {
+export const protect = async (req: OrderAuthRequest, res: Response, next: NextFunction): Promise<void> => {
   const token: unknown = req.cookies?.token;
   if (typeof token !== "string" || !token) {
     handleError(res, "Authentication required", 401);
@@ -21,6 +22,10 @@ export const protect = (req: OrderAuthRequest, res: Response, next: NextFunction
         !Types.ObjectId.isValid(decoded.id) ||
         (decoded.role !== "student" && decoded.role !== "vendor" && decoded.role !== "admin")) {
       handleError(res, "Invalid authentication token", 401);
+      return;
+    }
+    if (await isLoginRevoked(decoded)) {
+      handleError(res, "Log in again", 401);
       return;
     }
     req.userId = decoded.id;
