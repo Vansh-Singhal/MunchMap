@@ -9,6 +9,10 @@ export const orderEvent = (status: OrderStatus, cancelledBy?: Canceller): Pendin
   ...(cancelledBy ? { cancelledBy } : {}),
 });
 
+export const paymentRejectedEvent = (status: OrderStatus): PendingOrderEvent => ({
+  eventId: randomUUID(), type: "payment_rejected", status, occurredAt: new Date(),
+});
+
 const sendPendingEvents = async (): Promise<void> => {
   for (;;) {
     const order = await OrderDB.findOne({ "pendingEvents.eventId": { $exists: true } })
@@ -18,7 +22,7 @@ const sendPendingEvents = async (): Promise<void> => {
       await publishEvent(`order.${type}`, eventId, {
         eventId, type: `order.${type}`, occurredAt, status, cancelledBy,
         orderId: order._id, orderNumber: order.orderNumber, dailyNumber: order.dailyNumber,
-        outletName: order.outletName, userId: order.user, vendorId: order.vendor,
+        outletName: order.outletName, confirmed: Boolean(order.confirmedAt), userId: order.user, vendorId: order.vendor,
       });
       await OrderDB.updateOne({ _id: order._id }, { $pull: { pendingEvents: { eventId } } }, { timestamps: false });
     }

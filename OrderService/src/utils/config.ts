@@ -23,6 +23,12 @@ export const getOrderLimit = (): number => {
   return limit;
 };
 
+export const getPaymentMinutes = (): number => {
+  const minutes = Number(process.env.ORDER_PAYMENT_MINUTES || 15);
+  if (!Number.isSafeInteger(minutes) || minutes < 1) throw new Error("Invalid ORDER_PAYMENT_MINUTES");
+  return minutes;
+};
+
 const getServiceUrl = (name: string): string => {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is required`);

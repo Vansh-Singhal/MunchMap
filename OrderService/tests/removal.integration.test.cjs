@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
 const { ZodError } = require("zod");
 const { MongoMemoryServer } = require("mongodb-memory-server-core");
-const { handleRemoval } = require("../dist/controllers/eventController");
+const { handleEvent: handleRemoval } = require("../dist/controllers/eventController");
 const Order = require("../dist/models/Order").default;
 
 const id = () => new mongoose.Types.ObjectId().toString();
