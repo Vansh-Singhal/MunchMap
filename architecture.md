@@ -128,6 +128,8 @@ Gateway/src/
       handleError.ts
       orderPubSub.ts
       queryLimits.ts
+      outletLoader.ts
+      nestedMenus.ts
   types/
     user.types.ts
     vendor.types.ts
@@ -171,6 +173,15 @@ Gateway/src/
 - Read service base URLs from runtime configuration. User-service adapters append `/auth`, `/users`, and `/admin`, so `USER_SERVICE_URL` must include the service's `/api` prefix.
 - Vendor adapters read `VENDOR_SERVICE_URL`, including `/api/vendor`. Forward the existing token cookie for every vendor call, including browsing so that verified admins retain visibility. Vendor authorization, validation, ownership, and state changes remain in VendorService. Keep vendor document IDs and account IDs distinct in gateway inputs.
 - Vendor GraphQL response payloads are nullable so REST failures can return `success: false`, `message`, and optional field validation `errors` without GraphQL null-propagation errors. The public `Vendor` type excludes the account association and internal version key.
+
+### Nested field rules
+
+- Nested fields are additions: `Order.outlet`, `MenuItem.outlet`, `Vendor.menuItems`, and `UserResponse.outlet` sit beside the existing ID fields, which keep their meaning. Nested fields are nullable so that a failing service empties only its own part of a response.
+- Batching lives in `graphql/utils/` (`outletLoader.ts`), not in `loaders/`, which holds HTTP adapters. Load outlets through `loadOutlet`, which calls `GET /api/vendor/batch` for up to 50 IDs and matches results by ID.
+- Batch loaders belong to one request context and are never shared between users. WebSocket contexts set `live`, which disables result caching because those connections stay open for hours.
+- One request loads menus for at most 10 outlets, because each needs its own MenuService call.
+- Type resolvers sit in their domain's resolver file and are registered in `resolvers/index.ts`.
+- Visibility stays in the services. A nested field must not return anything a direct request would refuse.
 
 ### Context and TypeScript contract rules
 
@@ -289,6 +300,7 @@ All paths are relative to `/api/vendor`:
 | --- | --- | --- |
 | `POST /` | Vendor | Create an outlet after login; owner derived from JWT |
 | `GET /me` | Vendor | Retrieve own outlet, including when deactivated |
+| `GET /batch?ids=a,b` | Public; admin JWT reveals deactivated outlets | Up to 50 outlets by ID; hidden and missing ones are omitted |
 | `GET /?offset=0&limit=10` | Public; admin JWT reveals deactivated outlets | List outlets with pagination and viewer-specific totals |
 | `GET /:vendorId` | Public; admin JWT reveals deactivated outlets | Lookup by outlet document ID |
 | `GET /user/:userId` | Public; admin JWT reveals deactivated outlets | Existing lookup by account ID; response still omits account association |
@@ -333,7 +345,7 @@ All paths are relative to `/api/menu`:
 - Every placement carries an `idempotencyKey` UUID, unique per student through a partial index that ignores older orders without one. Repeating a key with the same basket returns the original order with 200, before any outlet or menu lookup; a different basket returns 409. Clients create one key per checkout and reuse it only when retrying.
 - Only students place orders. The request contains `vendorId` (outlet document ID) and 1 to 50 distinct items with `menuItemId` and `quantity`; Zod schemas live in `types/orderBody.ts`. Prices, names, totals, and status are never accepted from the client.
 - Placement checks VendorService for an active, open outlet and MenuService for each listed item, its outlet, price, and availability. These lookups are anonymous, time out after five seconds, and fail closed with 503. Transport lives in `utils/serviceApi.ts`, `utils/vendorApi.ts`, and `utils/menuApi.ts`; decisions stay in the controller. Outlets and prices can change between the lookup and the save because no distributed transaction is used.
-- Orders embed item snapshots. Money persists as integer `pricePaise` and `totalPaise`; responses return rupee `price` and `totalPrice` with `currency: "INR"` through model serialization.
+- Orders embed item snapshots and the outlet name, which stay readable after an outlet is renamed or deactivated. Orders placed before the outlet name was saved return it empty. Money persists as integer `pricePaise` and `totalPaise`; responses return rupee `price` and `totalPrice` with `currency: "INR"` through model serialization.
 - `orderNumber` is unique across all outlets. `dailyNumber` restarts at 1 for each outlet at midnight India time, and `orderDate` stores that India calendar date. Both use atomic counters in the `counters` collection; a failed save can leave a gap.
 - Students see their own orders, vendors see orders for the outlet resolved through VendorService `GET /me`, and admins can read all orders but not change them. Orders outside the viewer's access return 404.
 - Status changes filter atomically by order, owner, and allowed current status; a conflicting change returns 409. Vendors accept, complete, or cancel. Students cancel only before acceptance. `confirmed` is reserved for future payment integration and no endpoint sets it.
