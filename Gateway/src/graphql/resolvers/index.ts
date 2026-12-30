@@ -4,6 +4,7 @@ import { adminResolvers } from "./admin.resolver";
 import { vendorResolvers } from "./vendor.resolver";
 import { menuResolvers } from "./menu.resolver";
 import { orderResolvers } from "./order.resolver";
+import { paymentResolvers } from "./payment.resolver";
 import { notificationResolvers } from "./notification.resolver";
 
 export default {
@@ -18,6 +19,7 @@ export default {
     ...vendorResolvers.Query,
     ...menuResolvers.Query,
     ...orderResolvers.Query,
+    ...paymentResolvers.Query,
     ...notificationResolvers.Query,
   },
 
@@ -28,6 +30,7 @@ export default {
     ...vendorResolvers.Mutation,
     ...menuResolvers.Mutation,
     ...orderResolvers.Mutation,
+    ...paymentResolvers.Mutation,
     ...notificationResolvers.Mutation,
   },
 
