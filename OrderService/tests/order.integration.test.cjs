@@ -192,7 +192,7 @@ test("orders are visible only to their student, outlet and admins", async () => 
 
   const page = (await request("/?offset=1&limit=1", { auth: admin })).data;
   assert.deepEqual([page.total, page.offset, page.limit, page.count, page.orders[0]._id], [2, 1, 1, 1, mine._id]);
-  for (const query of ["limit=0", "offset=-1", "limit=1.5", "other=1"]) {
+  for (const query of ["limit=0", "limit=51", "offset=-1", "limit=1.5", "other=1"]) {
     assert.equal((await request("/me?" + query, { auth: student })).status, 400);
   }
 });
