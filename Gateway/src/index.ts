@@ -9,8 +9,8 @@ import { ApolloServer } from "@apollo/server";
 import { expressMiddleware } from "@as-integrations/express5";
 import { createApolloGraphqlServer, createGraphqlSchema } from "./graphql/createApolloGraphqlServer";
 import { createSubscriptionServer } from "./graphql/createSubscriptionServer";
-import { broadcastOrderEvent } from "./graphql/utils/orderPubSub";
-import { consumeOrderEvents } from "./config/rabbitmq";
+import { broadcastEvent } from "./graphql/utils/livePubSub";
+import { consumeLiveEvents } from "./config/rabbitmq";
 import { connectRedis } from "./config/redis";
 import { createRequestLimiter, limitRequests, RequestLimiter } from "./middlewares/requestLimit";
 import { buildContext } from "./utils/context";
@@ -45,7 +45,7 @@ const start = async (): Promise<void> => {
 
   const server = createServer(createApp(apollo, limit));
   createSubscriptionServer(server, schema, limit);
-  await consumeOrderEvents(broadcastOrderEvent);
+  await consumeLiveEvents(broadcastEvent);
 
   server.listen(port, () => {
     console.log(`Gateway running on port ${port}`);

@@ -6,7 +6,7 @@ const { WebSocket } = require("ws");
 const { createClient } = require("graphql-ws");
 const { createGraphqlSchema } = require("../dist/graphql/createApolloGraphqlServer");
 const { createSubscriptionServer } = require("../dist/graphql/createSubscriptionServer");
-const { broadcastOrderEvent, orderPubSub } = require("../dist/graphql/utils/orderPubSub");
+const { broadcastEvent, livePubSub } = require("../dist/graphql/utils/livePubSub");
 
 const orderId = "507f1f77bcf86cd799439021", vendorId = "507f1f77bcf86cd799439022";
 const event = { eventId: "event-1", type: "order.accepted", orderId, vendorId };
@@ -59,10 +59,10 @@ const connect = (token, origin) => createClient({
   },
 });
 const subscribed = async (count) => {
-  for (let attempt = 0; attempt < 100 && Object.keys(orderPubSub.subscriptions).length !== count; attempt += 1) {
+  for (let attempt = 0; attempt < 100 && Object.keys(livePubSub.subscriptions).length !== count; attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  assert.equal(Object.keys(orderPubSub.subscriptions).length, count);
+  assert.equal(Object.keys(livePubSub.subscriptions).length, count);
 };
 const firstResult = async (client, query) => {
   try {
@@ -78,9 +78,9 @@ test("students and outlets receive the current order when an event arrives", asy
   const student = firstResult(connect("student"), orderQuery);
   const outlet = firstResult(connect("vendor"), outletQuery);
   await subscribed(2);
-  await broadcastOrderEvent({ ...event, orderId: "507f1f77bcf86cd799439099", vendorId: "507f1f77bcf86cd799439098" });
+  await broadcastEvent({ ...event, orderId: "507f1f77bcf86cd799439099", vendorId: "507f1f77bcf86cd799439098" });
   status = "accepted";
-  await broadcastOrderEvent(event);
+  await broadcastEvent(event);
   const update = { success: true, order: { _id: orderId, status: "accepted" } };
   assert.deepEqual(await student, { data: { orderUpdated: update } });
   assert.deepEqual(await outlet, { data: { outletOrderUpdated: update } });
@@ -92,7 +92,7 @@ test("subscriptions are refused without access to the order or an outlet", async
     const result = await firstResult(connect(token), query);
     assert.equal((result.errors ?? result.failed)[0].message, message);
   }
-  assert.equal(Object.keys(orderPubSub.subscriptions).length, 0);
+  assert.equal(Object.keys(livePubSub.subscriptions).length, 0);
 });
 
 test("queries and mutations are not served over WebSocket", async () => {
@@ -106,7 +106,7 @@ test("browser connections are limited to the gateway and allowed origins", async
   for (const origin of [`http://127.0.0.1:${port}`, "https://app.example.test"]) {
     const result = firstResult(connect("student", origin), orderQuery);
     await subscribed(1);
-    await broadcastOrderEvent(event);
+    await broadcastEvent(event);
     assert.equal((await result).data.orderUpdated.success, true);
     await subscribed(0);
   }

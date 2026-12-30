@@ -4,6 +4,7 @@ import { adminResolvers } from "./admin.resolver";
 import { vendorResolvers } from "./vendor.resolver";
 import { menuResolvers } from "./menu.resolver";
 import { orderResolvers } from "./order.resolver";
+import { notificationResolvers } from "./notification.resolver";
 
 export default {
   UserResponse: userResolvers.UserResponse,
@@ -17,6 +18,7 @@ export default {
     ...vendorResolvers.Query,
     ...menuResolvers.Query,
     ...orderResolvers.Query,
+    ...notificationResolvers.Query,
   },
 
   Mutation: {
@@ -26,9 +28,13 @@ export default {
     ...vendorResolvers.Mutation,
     ...menuResolvers.Mutation,
     ...orderResolvers.Mutation,
+    ...notificationResolvers.Mutation,
   },
 
   Subscription: {
     ...orderResolvers.Subscription,
+    ...vendorResolvers.Subscription,
+    ...menuResolvers.Subscription,
+    ...notificationResolvers.Subscription,
   },
 };

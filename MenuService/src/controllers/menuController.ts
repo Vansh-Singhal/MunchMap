@@ -6,11 +6,10 @@ import { CreateMenuBody, UpdateMenuBody, MenuListQuery } from "../types/createMe
 import { handleError, handleMenuError } from "../utils/handleError";
 import { fetchOutlet, VendorApiError } from "../utils/vendorApi";
 import { toPaise } from "../utils/money";
-import { clearPublic, readPublic } from "../utils/publicCache";
+import { dispatchMenuEvents, menuEvent } from "../utils/menuEvents";
+import { clearMenuPages, oneItem, outletMenu } from "../utils/menuPages";
+import { readPublic } from "../utils/publicCache";
 import { wantsLive } from "../utils/wantsLive";
-
-const outletMenu = (vendorId: string): string => `outlet:${vendorId}`;
-const oneItem = (menuId: string): string => `item:${menuId.toLowerCase()}`;
 
 const ownedOutlet = async (req: MenuAuthRequest) => {
   const token: unknown = req.cookies?.token;
@@ -103,10 +102,13 @@ const updateOwnedItem = async (
   try {
     const outlet = await ownedOutlet(req);
     const menu = await MenuDB.findOneAndUpdate(
-      { _id: req.params.menuId, vendor: outlet._id }, { $set: changes }, { returnDocument: "after", runValidators: true }
+      { _id: req.params.menuId, vendor: outlet._id },
+      { $set: changes, $push: { pendingEvents: menuEvent("updated") } },
+      { returnDocument: "after", runValidators: true }
     );
     if (!menu) return handleError(res, "Owned menu item not found", 404);
-    await clearPublic(outletMenu(outlet._id), oneItem(req.params.menuId));
+    await clearMenuPages(outlet._id, req.params.menuId);
+    void dispatchMenuEvents();
     return res.status(200).json({ success: true, message: "Menu item updated successfully", menu });
   } catch (error: unknown) {
     return handleMenuError(res, error);

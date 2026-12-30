@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import OrderDB, { OrderStatus, PendingOrderEvent } from "../models/Order";
+import OrderDB, { Canceller, OrderStatus, PendingOrderEvent } from "../models/Order";
 import { isRabbitMqEnabled, publishEvent } from "../config/rabbitmq";
 
 const RETRY_INTERVAL_MS = 5000;
 
-export const orderEvent = (status: OrderStatus): PendingOrderEvent => ({
+export const orderEvent = (status: OrderStatus, cancelledBy?: Canceller): PendingOrderEvent => ({
   eventId: randomUUID(), type: status === "pending" ? "created" : status, status, occurredAt: new Date(),
+  ...(cancelledBy ? { cancelledBy } : {}),
 });
 
 const sendPendingEvents = async (): Promise<void> => {
@@ -13,10 +14,11 @@ const sendPendingEvents = async (): Promise<void> => {
     const order = await OrderDB.findOne({ "pendingEvents.eventId": { $exists: true } })
       .sort({ updatedAt: 1 }).select("+pendingEvents");
     if (!order) return;
-    for (const { eventId, type, status, occurredAt } of order.pendingEvents) {
+    for (const { eventId, type, status, cancelledBy, occurredAt } of order.pendingEvents) {
       await publishEvent(`order.${type}`, eventId, {
-        eventId, type: `order.${type}`, occurredAt, status,
-        orderId: order._id, orderNumber: order.orderNumber, userId: order.user, vendorId: order.vendor,
+        eventId, type: `order.${type}`, occurredAt, status, cancelledBy,
+        orderId: order._id, orderNumber: order.orderNumber, dailyNumber: order.dailyNumber,
+        outletName: order.outletName, userId: order.user, vendorId: order.vendor,
       });
       await OrderDB.updateOne({ _id: order._id }, { $pull: { pendingEvents: { eventId } } }, { timestamps: false });
     }

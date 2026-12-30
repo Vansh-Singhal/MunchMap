@@ -95,4 +95,8 @@ export default `#graphql
     activateVendor(input: VendorIdInput!): VendorResponse!
     deactivateVendor(input: VendorIdInput!): VendorResponse!
   }
+
+  extend type Subscription {
+    outletUpdated(input: VendorIdInput!): VendorResponse!
+  }
 `;

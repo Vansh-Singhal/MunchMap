@@ -33,6 +33,7 @@ export interface MenuResponse extends BasicResponse {
   menu?: MenuItem;
   errors?: ValidationIssue[];
 }
+export interface MenuUpdateResponse extends MenuResponse { menuItemId: string }
 export interface MenuListResponse extends BasicResponse {
   menuItems?: MenuItem[];
   total?: number;

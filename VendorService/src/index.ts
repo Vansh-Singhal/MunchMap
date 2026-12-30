@@ -3,10 +3,14 @@ import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 dotenv.config();
 
-import { getCacheSeconds, getPort } from "./utils/config";
+import { getCacheSeconds, getPort, getRabbitMqUrl } from "./utils/config";
+import { startOutletEventRetries } from "./utils/outletEvents";
 import connectDB from "./config/dbconfig";
+import { consumeEvents } from "./config/eventQueue";
+import { connectRabbitMq } from "./config/rabbitmq";
 import { connectRedis } from "./config/redis";
 import { reportCacheUse } from "./utils/publicCache";
+import { handleUserDeleted } from "./controllers/eventController";
 import router from "./routes/vendorRoutes";
 
 export const createApp = (): Express => {
@@ -34,9 +38,15 @@ const start = async (): Promise<void> => {
   const port = getPort();
   if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
   getCacheSeconds();
+  getRabbitMqUrl();
   connectRedis();
   reportCacheUse();
   await connectDB();
+  await connectRabbitMq();
+  startOutletEventRetries();
+  await consumeEvents({
+    queue: "vendor-service.events", sources: { "munchmap.users": ["user.deleted"] }, handle: handleUserDeleted,
+  });
   createApp().listen(port, () => {
     console.log(`Vendor service is running on port ${port}`);
   });

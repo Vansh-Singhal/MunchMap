@@ -3,8 +3,10 @@ import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 dotenv.config();
 
-import { getCacheSeconds, getPort, getVendorServiceUrl } from "./utils/config";
+import { getCacheSeconds, getPort, getRabbitMqUrl, getVendorServiceUrl } from "./utils/config";
+import { startMenuEventRetries } from "./utils/menuEvents";
 import connectDB from "./config/dbconfig";
+import { connectRabbitMq } from "./config/rabbitmq";
 import { connectRedis } from "./config/redis";
 import { reportCacheUse } from "./utils/publicCache";
 import router from "./routes/menuRoutes";
@@ -35,9 +37,12 @@ const start = async (): Promise<void> => {
   if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
   getVendorServiceUrl();
   getCacheSeconds();
+  getRabbitMqUrl();
   connectRedis();
   reportCacheUse();
   await connectDB();
+  await connectRabbitMq();
+  startMenuEventRetries();
   createApp().listen(port, () => {
     console.log(`Menu service is running on port ${port}`);
   });

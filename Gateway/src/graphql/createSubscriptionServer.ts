@@ -6,6 +6,7 @@ import { WebSocketServer } from "ws";
 import { RequestIdentity } from "../utils/context";
 import { getAllowedOrigins, queryLimits, subscriptionsPerConnection } from "../utils/config";
 import { RequestLimiter } from "../middlewares/requestLimit";
+import { trackConnection } from "./utils/liveConnections";
 import { limitQuerySize } from "./utils/queryLimits";
 
 const isAllowedOrigin = ({ headers: { origin, host } }: IncomingMessage): boolean =>
@@ -31,7 +32,11 @@ export const createSubscriptionServer = (
     context: ({ extra }): RequestIdentity => ({
       cookies: parseCookies(extra.request.headers.cookie ?? ""), live: true,
     }),
-    onConnect: async ({ extra }) => isAllowedOrigin(extra.request) && !await limit(extra.request),
+    onConnect: async ({ extra }) => {
+      if (!isAllowedOrigin(extra.request) || await limit(extra.request)) return false;
+      trackConnection(extra.socket, { cookies: parseCookies(extra.request.headers.cookie ?? "") });
+      return true;
+    },
     onSubscribe: async ({ extra, subscriptions }, { payload }) => {
       if (Object.keys(subscriptions).length > subscriptionsPerConnection) {
         return [new GraphQLError(`Open at most ${subscriptionsPerConnection} subscriptions per connection`)];

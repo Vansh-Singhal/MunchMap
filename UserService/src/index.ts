@@ -3,12 +3,15 @@ import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 dotenv.config();
 
-import { getPort, getTrustedProxies } from "./utils/config";
+import { getPort, getRabbitMqUrl, getTrustedProxies } from "./utils/config";
+import { connectRabbitMq } from "./config/rabbitmq";
 import { connectRedis } from "./config/redis";
+import { startAccountEventRetries } from "./utils/accountEvents";
 import connectDB from "./config/dbconfig";
 import authRoutes from "./routes/authRoutes";
 import userRoutes from "./routes/userRoutes";
 import adminRoutes from "./routes/adminRoutes";
+import internalRoutes from "./routes/internalRoutes";
 
 export const createApp = (): Express => {
   const app = express();
@@ -19,6 +22,7 @@ export const createApp = (): Express => {
   app.use("/api/auth", authRoutes);
   app.use("/api/users", userRoutes);
   app.use("/api/admin", adminRoutes);
+  app.use("/api/internal", internalRoutes);
 
   const handleRequestError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
     const status = typeof error === "object" && error !== null && "status" in error
@@ -37,8 +41,11 @@ export const createApp = (): Express => {
 const start = async (): Promise<void> => {
   const port = getPort();
   if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
+  getRabbitMqUrl();
   connectRedis();
   await connectDB();
+  await connectRabbitMq();
+  startAccountEventRetries();
   createApp().listen(port, () => {
     console.log(`User service is running on port ${port}`);
   });

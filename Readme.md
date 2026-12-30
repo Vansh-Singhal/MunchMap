@@ -17,7 +17,8 @@ The project brings the main activities involved in ordering food into one platfo
 - Menu items with descriptions, prices, categories, image URLs, and availability.
 - Order creation with item quantities, totals calculated from the menu, a unique order number, and a daily number for each outlet.
 - Order retrieval and status updates for acceptance, completion, and cancellation.
-- Live order updates for students and vendors.
+- Live updates for orders, outlets, and menus.
+- In-app and email notifications for orders and account security.
 - Administrative user management.
 
 ## Current status

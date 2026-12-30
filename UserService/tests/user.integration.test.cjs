@@ -76,7 +76,11 @@ test("account and admin flows", async (t) => {
       assert.equal((await request("/users/me/password", { method: "PUT", auth: studentAuth, body })).status, status);
     }
     assert.equal((await request("/auth/login", { method: "POST", body: { email: details.email, password: "demo", role: "student" } })).status, 401);
-    assert.equal((await request("/auth/login", { method: "POST", body: { email: details.email, password: "new", role: "student" } })).status, 200);
+    assert.equal((await request("/users/me", { auth: studentAuth })).status, 401);
+    const again = await request("/auth/login", { method: "POST", body: { email: details.email, password: "new", role: "student" } });
+    assert.equal(again.status, 200);
+    studentAuth = cookieToken(again);
+    assert.equal((await request("/users/me", { auth: studentAuth })).status, 200);
     const logout = await request("/auth/logout", { auth: studentAuth });
     assert.equal(logout.status, 200);
     assert.match(logout.headers.get("set-cookie"), /token=;/);
@@ -110,7 +114,7 @@ test("account and admin flows", async (t) => {
     assert.equal((await request(`/admin/users/${studentId}`, { method: "PUT", auth: adminAuth, body: { email: "ADMIN@example.com" } })).status, 409);
     assert.equal((await request(`/admin/users/${studentId}`, { method: "PUT", auth: adminAuth, body: { role: "admin" } })).status, 400);
     // A stale signed role must not grant admin access in UserService.
-    const staleAdmin = jwt.sign({ id: studentId, role: "admin" }, process.env.JWT_KEY);
+    const staleAdmin = jwt.sign({ id: studentId, role: "admin", at: Date.now() }, process.env.JWT_KEY);
     assert.equal((await request("/admin/users", { auth: staleAdmin })).status, 403);
     const vendor = await request("/auth/register", { method: "POST", body: { ...details, email: "vendor@example.com", role: "vendor" } });
     assert.equal(vendor.status, 201);
