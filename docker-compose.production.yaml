@@ -1,0 +1,45 @@
+# docker compose -f docker-compose.yaml -f docker-compose.production.yaml up -d --build
+# Services refuse to start while any secret still has its local value.
+x-production: &production
+  environment:
+    NODE_ENV: production
+  ports: !reset []
+
+services:
+  mongo-db:
+    environment:
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD}
+  mongo-users:
+    environment:
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD}
+      BACKUP_DB_PASSWORD: ${BACKUP_DB_PASSWORD:?Set BACKUP_DB_PASSWORD}
+  user: *production
+  vendor: *production
+  menu: *production
+  order: *production
+  notification:
+    environment:
+      NODE_ENV: production
+      SMTP_URL: ${SMTP_URL:?Set SMTP_URL}
+      MAIL_FROM: ${MAIL_FROM:?Set MAIL_FROM}
+    ports: !reset []
+  # The reverse proxy on this machine forwards only /api/payments/webhooks/razorpay to this port.
+  payment:
+    environment:
+      NODE_ENV: production
+      PAYMENT_PROVIDER: ${PAYMENT_PROVIDER:?Set PAYMENT_PROVIDER}
+  # The reverse proxy adds HTTPS and forwards /graphql, including WebSocket connections.
+  gateway:
+    environment:
+      NODE_ENV: production
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    ports: !override
+      - "127.0.0.1:3000:3000"
+  mailpit:
+    profiles: [local]
+  backup:
+    profiles: !reset []
+    restart: unless-stopped
+    environment:
+      BACKUP_EVERY_HOURS: ${BACKUP_EVERY_HOURS:-24}
