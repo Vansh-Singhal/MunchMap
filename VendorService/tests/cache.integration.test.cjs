@@ -60,7 +60,7 @@ beforeEach(async () => {
   store.clear();
   failing = false;
   await Vendor.deleteMany({});
-  outlet = await Vendor.create({ user: ownerId, outletName: "Cafe", location: "Block A", isActive: true, isOpen: true });
+  outlet = await Vendor.create({ user: ownerId, outletName: "Cafe", location: "Block A", isActive: true, isOpen: true, approval: "approved" });
 });
 
 test("repeated public requests are answered without the database", async () => {

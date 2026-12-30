@@ -111,6 +111,8 @@ test("Vendor outlet access and persistence", async (t) => {
       assert.equal((await request(`/${outletId}/activate`, { method: "PATCH", auth })).status, status);
       assert.equal((await request(`/${outletId}/deactivate`, { method: "PATCH", auth })).status, status);
     }
+    assert.equal((await request(`/${outletId}/activate`, { method: "PATCH", auth: token() })).status, 409);
+    await request(`/${outletId}/approval`, { method: "PATCH", body: { approval: "approved" }, auth: token(otherId, "admin") });
     const activated = await request(`/${outletId}/activate`, { method: "PATCH", auth: token() });
     assert.equal(activated.status, 200);
     assert.equal(activated.data.vendor.isActive, true);
