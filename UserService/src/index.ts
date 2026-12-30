@@ -11,6 +11,7 @@ import connectDB from "./config/dbconfig";
 import authRoutes from "./routes/authRoutes";
 import userRoutes from "./routes/userRoutes";
 import adminRoutes from "./routes/adminRoutes";
+import internalRoutes from "./routes/internalRoutes";
 
 export const createApp = (): Express => {
   const app = express();
@@ -21,6 +22,7 @@ export const createApp = (): Express => {
   app.use("/api/auth", authRoutes);
   app.use("/api/users", userRoutes);
   app.use("/api/admin", adminRoutes);
+  app.use("/api/internal", internalRoutes);
 
   const handleRequestError: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
     const status = typeof error === "object" && error !== null && "status" in error
