@@ -9,7 +9,7 @@ const { createSubscriptionServer } = require("../dist/graphql/createSubscription
 const { broadcastEvent, livePubSub } = require("../dist/graphql/utils/livePubSub");
 
 const orderId = "507f1f77bcf86cd799439021", vendorId = "507f1f77bcf86cd799439022";
-const event = { eventId: "event-1", type: "order.accepted", orderId, vendorId };
+const event = { eventId: "event-1", type: "order.accepted", orderId, vendorId, confirmed: true };
 const orderQuery = `subscription { orderUpdated(input: { orderId: "${orderId}" }) { success order { _id status } } }`;
 const outletQuery = "subscription { outletOrderUpdated { success order { _id status } } }";
 const previous = { order: process.env.ORDER_SERVICE_URL, vendor: process.env.VENDOR_SERVICE_URL, origins: process.env.ALLOWED_ORIGINS };
@@ -79,6 +79,7 @@ test("students and outlets receive the current order when an event arrives", asy
   const outlet = firstResult(connect("vendor"), outletQuery);
   await subscribed(2);
   await broadcastEvent({ ...event, orderId: "507f1f77bcf86cd799439099", vendorId: "507f1f77bcf86cd799439098" });
+  await broadcastEvent({ ...event, orderId: "507f1f77bcf86cd799439099", confirmed: false });
   status = "accepted";
   await broadcastEvent(event);
   const update = { success: true, order: { _id: orderId, status: "accepted" } };

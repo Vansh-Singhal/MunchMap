@@ -15,7 +15,9 @@ const isMenu = (event: LiveEvent): event is MenuEvent => event.type.startsWith("
 const isNotification = (event: LiveEvent): event is NotificationEvent => event.type.startsWith("notification.");
 
 const topicsOf = (event: LiveEvent): string[] => {
-  if (isOrder(event)) return [orderTopic(event.orderId), outletOrdersTopic(event.vendorId)];
+  if (isOrder(event)) {
+    return [orderTopic(event.orderId), ...(event.confirmed ? [outletOrdersTopic(event.vendorId)] : [])];
+  }
   if (isOutlet(event)) return [outletTopic(event.vendorId)];
   if (isMenu(event)) return [menuTopic(event.vendorId)];
   if (isNotification(event)) return [userTopic(event.userId)];
