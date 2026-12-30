@@ -5,10 +5,12 @@ dotenv.config();
 
 import { getMenuServiceUrl, getOrderLimit, getPort, getRabbitMqUrl, getVendorServiceUrl } from "./utils/config";
 import connectDB from "./config/dbconfig";
+import { consumeEvents } from "./config/eventQueue";
 import { connectRabbitMq } from "./config/rabbitmq";
 import { connectRedis } from "./config/redis";
 import OrderDB from "./models/Order";
 import { startOrderEventRetries } from "./utils/orderEvents";
+import { handleRemoval } from "./controllers/eventController";
 import router from "./routes/orderRouter";
 
 export const createApp = (): Express => {
@@ -44,6 +46,10 @@ const start = async (): Promise<void> => {
   await OrderDB.init();
   await connectRabbitMq();
   startOrderEventRetries();
+  await consumeEvents({
+    queue: "order-service.events", handle: handleRemoval,
+    sources: { "munchmap.users": ["user.deleted"], "munchmap.outlets": ["outlet.removed"] },
+  });
   createApp().listen(port, () => {
     console.log(`Order service is running on port ${port}`);
   });
