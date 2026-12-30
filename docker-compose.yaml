@@ -41,9 +41,12 @@ services:
       JWT_KEY: ${JWT_KEY:-munchmap-local-development-key}
       REDIS_URL: redis://:${REDIS_PASSWORD:-munchmap-local}@redis:6379
       TRUST_PROXY: 1
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+      NOTIFICATION_SERVICE_KEY: ${NOTIFICATION_SERVICE_KEY:-munchmap-local-notification-key}
       
     depends_on:
       - mongo-db
+      - rabbitmq
       - redis
 
   vendor:
@@ -61,9 +64,12 @@ services:
       MONGO_DB_NAME: vendordb
       JWT_KEY: ${JWT_KEY:-munchmap-local-development-key}
       REDIS_URL: redis://:${REDIS_PASSWORD:-munchmap-local}@redis:6379
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+      NOTIFICATION_SERVICE_KEY: ${NOTIFICATION_SERVICE_KEY:-munchmap-local-notification-key}
     
     depends_on:
       - mongo-db
+      - rabbitmq
       - redis
 
   menu:
@@ -82,9 +88,11 @@ services:
       JWT_KEY: ${JWT_KEY:-munchmap-local-development-key}
       VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
       REDIS_URL: redis://:${REDIS_PASSWORD:-munchmap-local}@redis:6379
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
     
     depends_on:
       - mongo-db
+      - rabbitmq
       - redis
       - vendor
 
@@ -114,6 +122,43 @@ services:
       - vendor
       - menu
 
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    container_name: mailpit
+
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  notification:
+    build:
+      context: ./NotificationService
+      dockerfile: dockerfile
+
+    container_name: notification-service
+
+    ports:
+      - "127.0.0.1:3005:3000"
+
+    environment:
+      MONGO_URI: mongodb://admin:admin@mongo-db:27017/notificationdb?authSource=admin
+      MONGO_DB_NAME: notificationdb
+      JWT_KEY: ${JWT_KEY:-munchmap-local-development-key}
+      USER_SERVICE_URL: http://user:3000/api
+      VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
+      NOTIFICATION_SERVICE_KEY: ${NOTIFICATION_SERVICE_KEY:-munchmap-local-notification-key}
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+      REDIS_URL: redis://:${REDIS_PASSWORD:-munchmap-local}@redis:6379
+      SMTP_URL: ${SMTP_URL:-smtp://mailpit:1025}
+      MAIL_FROM: ${MAIL_FROM:-MunchMap <no-reply@munchmap.local>}
+
+    depends_on:
+      - mongo-db
+      - rabbitmq
+      - redis
+      - mailpit
+      - user
+      - vendor
+
   gateway:
     build:
       context: ./Gateway
@@ -129,6 +174,7 @@ services:
       VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
       MENU_SERVICE_URL: http://menu:3000/api/menu
       ORDER_SERVICE_URL: http://order:3000/api/orders
+      NOTIFICATION_SERVICE_URL: http://notification:3000/api/notifications
       RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
       REDIS_URL: redis://:${REDIS_PASSWORD:-munchmap-local}@redis:6379
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173}
@@ -139,6 +185,7 @@ services:
       - vendor
       - menu
       - order
+      - notification
       - rabbitmq
       - redis
 
