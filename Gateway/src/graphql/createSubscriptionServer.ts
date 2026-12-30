@@ -28,7 +28,9 @@ export const createSubscriptionServer = (
   useServer({
     schema,
     validate: (current, document) => validate(current, document, [...specifiedRules, limitQuerySize]),
-    context: ({ extra }): RequestIdentity => ({ cookies: parseCookies(extra.request.headers.cookie ?? "") }),
+    context: ({ extra }): RequestIdentity => ({
+      cookies: parseCookies(extra.request.headers.cookie ?? ""), live: true,
+    }),
     onConnect: async ({ extra }) => isAllowedOrigin(extra.request) && !await limit(extra.request),
     onSubscribe: async ({ extra, subscriptions }, { payload }) => {
       if (Object.keys(subscriptions).length > subscriptionsPerConnection) {
