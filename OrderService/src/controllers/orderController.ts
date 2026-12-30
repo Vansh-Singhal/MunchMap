@@ -3,18 +3,34 @@ import OrderDB, { OrderStatus } from "../models/Order";
 import { nextSequence } from "../models/Counter";
 import { OrderAuthRequest } from "../types/authRequest";
 import { CreateOrderBody, OrderListQuery, UpdateOrderStatusBody } from "../types/orderBody";
-import { handleError, handleOrderError } from "../utils/handleError";
+import { handleError, handleOrderError, isDuplicateKey } from "../utils/handleError";
 import { fetchMenuItem } from "../utils/menuApi";
 import { indiaDate } from "../utils/orderDate";
 import { dispatchOrderEvents, orderEvent } from "../utils/orderEvents";
 import { fetchOwnOutlet, fetchPublicOutlet } from "../utils/vendorApi";
+
+const basketOf = (vendor: string, items: { menuItemId: unknown; quantity: number }[]): string =>
+  [vendor, ...items.map(({ menuItemId, quantity }) => `${menuItemId}:${quantity}`).sort()].join();
+
+const findRepeatedOrder = async (
+  user: string, { idempotencyKey, vendorId, items }: CreateOrderBody, res: Response
+): Promise<Response | undefined> => {
+  const order = await OrderDB.findOne({ user, idempotencyKey });
+  if (!order) return undefined;
+  if (basketOf(order.vendor.toString(), order.items) !== basketOf(vendorId, items)) {
+    return handleError(res, "This checkout was already used for a different order", 409);
+  }
+  return res.status(200).json({ success: true, message: "Order already placed", order });
+};
 
 export const createOrder = async (
   req: OrderAuthRequest<Record<string, string>, CreateOrderBody>, res: Response
 ): Promise<Response> => {
   if (!req.userId) return handleError(res, "Authentication required", 401);
   try {
-    const { vendorId, items } = req.body;
+    const { idempotencyKey, vendorId, items } = req.body;
+    const repeated = await findRepeatedOrder(req.userId, req.body, res);
+    if (repeated) return repeated;
     const outlet = await fetchPublicOutlet(vendorId);
     if (!outlet.isActive) return handleError(res, "Outlet not found", 404);
     if (!outlet.isOpen) return handleError(res, "Outlet is closed", 409);
@@ -39,12 +55,20 @@ export const createOrder = async (
       nextSequence("orders"), nextSequence(`outlet:${vendorId}:${orderDate}`),
     ]);
     const order = await OrderDB.create({
-      orderNumber, dailyNumber, orderDate, user: req.userId, vendor: vendorId,
+      idempotencyKey, orderNumber, dailyNumber, orderDate, user: req.userId, vendor: vendorId,
       items: orderItems, totalPaise, status: "pending", pendingEvents: [orderEvent("pending")],
     });
     void dispatchOrderEvents();
     return res.status(201).json({ success: true, message: "Order created successfully", order });
   } catch (error: unknown) {
+    if (isDuplicateKey(error)) {
+      try {
+        const repeated = await findRepeatedOrder(req.userId, req.body, res);
+        if (repeated) return repeated;
+      } catch (lookupError: unknown) {
+        return handleOrderError(res, lookupError);
+      }
+    }
     return handleOrderError(res, error);
   }
 };

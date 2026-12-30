@@ -3,6 +3,7 @@ import { z } from "zod";
 const objectId = z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid ID").toLowerCase();
 
 export const createOrderSchema = z.strictObject({
+  idempotencyKey: z.uuid("Send a new UUID for each checkout").toLowerCase(),
   vendorId: objectId,
   items: z.array(z.strictObject({
     menuItemId: objectId,

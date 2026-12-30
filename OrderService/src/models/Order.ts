@@ -19,6 +19,7 @@ export interface OrderItem {
 
 export interface Order {
   _id: Types.ObjectId;
+  idempotencyKey?: string;
   orderNumber: number;
   dailyNumber: number;
   orderDate: string;
@@ -57,6 +58,7 @@ const PendingOrderEventSchema = new Schema<PendingOrderEvent>({
 }, { _id: false });
 
 const OrderSchema = new Schema<Order>({
+  idempotencyKey: { type: String, immutable: true },
   orderNumber: { type: Number, required: true, unique: true, immutable: true },
   dailyNumber: { type: Number, required: true, immutable: true },
   orderDate: { type: String, required: true, immutable: true },
@@ -70,13 +72,15 @@ const OrderSchema = new Schema<Order>({
   timestamps: true,
   toJSON: {
     transform: (_doc, result) => {
-      const { totalPaise, pendingEvents: _events, __v: _version, ...order } = result;
+      const { totalPaise, pendingEvents: _events, idempotencyKey: _key, __v: _version, ...order } = result;
       return { ...order, totalPrice: totalPaise / 100, currency: "INR" };
     },
   },
 });
 
 OrderSchema.index({ vendor: 1, orderDate: 1, dailyNumber: 1 }, { unique: true });
+OrderSchema.index({ user: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $exists: true } } });
 OrderSchema.index({ user: 1, _id: -1 });
 OrderSchema.index({ vendor: 1, _id: -1 });
 OrderSchema.index({ "pendingEvents.eventId": 1 }, { sparse: true });
