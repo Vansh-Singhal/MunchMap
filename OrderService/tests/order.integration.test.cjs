@@ -49,6 +49,11 @@ const place = (auth = student, body = { vendorId: outletId, items: [{ menuItemId
   request("/", { method: "POST", body: { idempotencyKey: randomUUID(), ...body }, auth });
 const setStatus = (orderId, status, auth = owner) =>
   request("/" + orderId + "/status", { method: "PATCH", body: { status }, auth });
+const { handleEvent } = require("../dist/controllers/eventController");
+const pay = async (order) => {
+  await handleEvent({ type: "payment.succeeded", orderId: order._id, amountPaise: Math.round(order.totalPrice * 100) });
+  return order;
+};
 const cancel = (orderId, auth = student) => request("/" + orderId + "/cancel", { method: "PATCH", auth });
 
 before(async () => {
@@ -183,8 +188,8 @@ test("simultaneous orders get unique order numbers and per-outlet daily numbers"
 });
 
 test("orders are visible only to their student, outlet and admins", async () => {
-  const mine = (await place()).data.order;
-  const theirs = (await place(otherStudent, { vendorId: otherOutletId, items: [{ menuItemId: otherItemId, quantity: 1 }] })).data.order;
+  const mine = await pay((await place()).data.order);
+  const theirs = await pay((await place(otherStudent, { vendorId: otherOutletId, items: [{ menuItemId: otherItemId, quantity: 1 }] })).data.order);
   for (const [auth, status] of [[student, 200], [owner, 200], [admin, 200], [otherStudent, 404], [otherOwner, 404],
     [token(id(), "vendor"), 404]]) {
     assert.equal((await request("/" + mine._id, { auth })).status, status);
@@ -204,6 +209,8 @@ test("orders are visible only to their student, outlet and admins", async () => 
 
 test("only the owning outlet moves orders through allowed statuses", async () => {
   const { _id } = (await place()).data.order;
+  for (const status of ["accepted", "cancelled"]) assert.equal((await setStatus(_id, status)).status, 404);
+  await pay((await request("/" + _id, { auth: student })).data.order);
   assert.equal((await setStatus(_id, "accepted", otherOwner)).status, 404);
   assert.equal((await setStatus(_id, "completed")).status, 409);
   for (const status of ["pending", "confirmed", "unknown"]) assert.equal((await setStatus(_id, status)).status, 400);
@@ -216,10 +223,10 @@ test("only the owning outlet moves orders through allowed statuses", async () =>
 });
 
 test("students cancel only before acceptance", async () => {
-  const pending = (await place()).data.order._id, accepted = (await place()).data.order._id;
+  const pending = (await place()).data.order._id, accepted = (await pay((await place()).data.order))._id;
   assert.equal((await cancel(pending, otherStudent)).status, 404);
   assert.equal((await cancel(pending)).data.order.status, "cancelled");
-  assert.equal((await setStatus(pending, "accepted")).status, 409);
+  assert.equal((await setStatus(pending, "accepted")).status, 404);
   await setStatus(accepted, "accepted");
   assert.equal((await cancel(accepted)).status, 409);
   assert.equal((await setStatus(accepted, "cancelled")).status, 200);
@@ -227,7 +234,7 @@ test("students cancel only before acceptance", async () => {
 
 test("simultaneous accept and cancel leave exactly one winner", async () => {
   for (let round = 0; round < 10; round += 1) {
-    const { _id } = (await place()).data.order;
+    const { _id } = await pay((await place()).data.order);
     const [accepted, cancelled] = await Promise.all([setStatus(_id, "accepted"), cancel(_id)]);
     assert.deepEqual([accepted.status, cancelled.status].sort(), [200, 409]);
     assert.equal((await Order.findById(_id)).status, accepted.status === 200 ? "accepted" : "cancelled");
@@ -267,4 +274,31 @@ test("orders without a key from before this rule do not conflict", async () => {
   const first = (await place()).data.order._id, second = (await place()).data.order._id;
   await Order.collection.updateMany({}, { $unset: { idempotencyKey: "" } });
   assert.equal(await Order.countDocuments({ _id: { $in: [first, second] }, idempotencyKey: { $exists: false } }), 2);
+});
+
+test("outlets see an order only once it is paid", async () => {
+  const { order } = (await place()).data;
+  assert.ok(new Date(order.paymentDueAt) > new Date());
+  assert.equal((await request("/" + order._id, { auth: owner })).status, 404);
+  assert.equal((await request("/outlet", { auth: owner })).data.total, 0);
+  await pay(order);
+  const paid = (await request("/" + order._id, { auth: owner })).data.order;
+  assert.equal(paid.status, "confirmed");
+  assert.equal("paymentDueAt" in paid, false);
+  assert.equal((await request("/outlet", { auth: owner })).data.total, 1);
+  await cancel(order._id);
+  assert.equal((await request("/outlet", { auth: owner })).data.orders[0].status, "cancelled");
+  const unpaid = (await place()).data.order;
+  await cancel(unpaid._id);
+  assert.equal((await request("/outlet", { auth: owner })).data.total, 1);
+});
+
+test("free orders need no payment and very small ones are refused", async () => {
+  const tea = menu.find(({ _id }) => _id === teaId);
+  assert.equal((await place(student, { vendorId: outletId, items: [{ menuItemId: teaId, quantity: 1 }] })).status, 400);
+  tea.price = 0;
+  const { data } = await place(student, { vendorId: outletId, items: [{ menuItemId: teaId, quantity: 1 }] });
+  tea.price = 0.29;
+  assert.equal(data.order.status, "confirmed");
+  assert.equal((await setStatus(data.order._id, "accepted")).status, 200);
 });
