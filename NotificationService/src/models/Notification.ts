@@ -4,6 +4,7 @@ export type EmailStatus = "none" | "pending" | "sent" | "skipped" | "failed";
 
 export interface NotificationEvent {
   eventId: string;
+  requestId?: string;
   occurredAt: Date;
 }
 
@@ -27,6 +28,7 @@ const keepSeconds = 90 * 24 * 60 * 60;
 
 const NotificationEventSchema = new Schema<NotificationEvent>({
   eventId: { type: String, required: true },
+  requestId: { type: String },
   occurredAt: { type: Date, required: true },
 }, { _id: false });
 

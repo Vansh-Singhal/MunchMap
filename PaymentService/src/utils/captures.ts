@@ -2,9 +2,10 @@ import PaymentDB, { Refund } from "../models/Payment";
 import { Capture } from "../types/provider";
 import { dispatchPaymentEvents, paymentEvent } from "./paymentEvents";
 import { sendRefunds } from "./refunds";
+import { getRequestId, logger } from "./logger";
 
 const refundOf = ({ providerPaymentId, amountPaise }: Capture): Refund =>
-  ({ providerPaymentId, amountPaise, status: "pending", attempts: 0, nextAttemptAt: new Date() });
+  ({ providerPaymentId, amountPaise, status: "pending", attempts: 0, nextAttemptAt: new Date(), requestId: getRequestId() });
 
 export const recordCapture = async (providerOrderId: string, capture: Capture): Promise<void> => {
   const { providerPaymentId, amountPaise } = capture;
@@ -27,13 +28,13 @@ export const recordCapture = async (providerOrderId: string, capture: Capture): 
   }
   const mismatch = await PaymentDB.findOneAndUpdate({ ...isNew, status: "created" }, { ...save, $set: { status: "review" } });
   if (mismatch) {
-    console.error("Payment needs review: wrong amount", mismatch.id);
+    logger.error({ paymentId: mismatch.id }, "Payment needs review: wrong amount");
     return;
   }
   const extra = await PaymentDB.findOneAndUpdate(isNew,
     { ...save, $push: { ...save.$push, refunds: refundOf(capture) } });
   if (extra) {
-    console.error("Order paid twice; returning the second payment", extra.id);
+    logger.error({ paymentId: extra.id }, "Order paid twice; returning the second payment");
     void sendRefunds();
   }
 };

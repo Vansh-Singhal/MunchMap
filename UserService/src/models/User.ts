@@ -3,6 +3,7 @@ import { Schema, model, Types } from "mongoose";
 export interface AccountEvent {
   eventId: string;
   type: "deleted" | "password_changed";
+  requestId?: string;
   occurredAt: Date;
 }
 
@@ -23,6 +24,7 @@ export interface User {
 const AccountEventSchema = new Schema<AccountEvent>({
   eventId: { type: String, required: true },
   type: { type: String, required: true },
+  requestId: { type: String },
   occurredAt: { type: Date, required: true },
 }, { _id: false });
 
