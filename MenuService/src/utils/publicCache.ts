@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getRedis } from "../config/redis";
 import { getCacheSeconds } from "./config";
+import { logger } from "./logger";
 
 type Redis = NonNullable<ReturnType<typeof getRedis>>;
 
@@ -73,6 +74,6 @@ export const clearPublic = async (...scopes: string[]): Promise<void> => {
 export const reportCacheUse = (): NodeJS.Timeout => setInterval(() => {
   const { hit, miss, skipped } = cacheCounts;
   if (hit + miss + skipped === 0) return;
-  console.log(`Cache use: ${hit} hits, ${miss} misses, ${skipped} skipped`);
+  logger.info(`Cache use: ${hit} hits, ${miss} misses, ${skipped} skipped`);
   Object.assign(cacheCounts, { hit: 0, miss: 0, skipped: 0 });
 }, 5 * 60 * 1000).unref();
