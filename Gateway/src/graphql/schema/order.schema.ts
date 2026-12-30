@@ -21,6 +21,8 @@ export default `#graphql
     totalPrice: Float!
     currency: String!
     status: OrderStatus!
+    confirmedAt: String
+    paymentDueAt: String
     createdAt: String!
     updatedAt: String!
   }

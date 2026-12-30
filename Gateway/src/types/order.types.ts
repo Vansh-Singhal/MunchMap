@@ -21,6 +21,8 @@ export interface Order {
   totalPrice: number;
   currency: "INR";
   status: OrderStatus;
+  confirmedAt?: string;
+  paymentDueAt?: string;
   createdAt: string;
   updatedAt: string;
 }
