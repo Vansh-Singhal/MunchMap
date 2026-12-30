@@ -15,6 +15,7 @@ MunchMap is a multi-service backend in a single repository. Each implemented app
 | `VendorService/` | Food outlets | Outlet records, outlet details, opening hours, and open/closed status |
 | `MenuService/` | Food catalog | Menu items, descriptions, prices, categories, image URLs, and availability |
 | `OrderService/` | Orders and fulfillment | Order records, ordered-item snapshots, totals, order numbers, retrieval, and status transitions |
+| `NotificationService/` | Telling people about events | In-app notifications, read state, email texts, sending, and retries |
 | `PaymentService/` | Payment domain placeholder | Future payment functionality, once its requirements and integration are agreed |
 
 **STRICTLY preserve domain ownership.** Do not put order business logic in the gateway or menu service, account operations in the vendor service, or payment processing in an unrelated controller.
@@ -37,17 +38,23 @@ flowchart TD
     Vendor --> Mongo
     Menu --> Mongo
     Order --> Mongo
-    Order -->|Publishes order events| Rabbit[(RabbitMQ)]
-    Rabbit -->|Order events| Gateway
+    Gateway -->|Implemented REST delegation| Notification[NotificationService]
+    Notification -->|Recipient lookups with a service key| User
+    Notification -->|Owner lookups with a service key| Vendor
+    Notification --> Mongo
+    User & Vendor & Menu & Order & Notification -->|Publish events| Rabbit[(RabbitMQ)]
+    Rabbit -->|Live events| Gateway
+    Rabbit -->|Durable queues| Vendor & Order & Notification
     Gateway --> Redis[(Redis)]
     User -->|Attempt limits| Redis
     Vendor -->|Public page cache| Redis
     Menu -->|Public page cache| Redis
     Order -->|Order limits| Redis
+    User & Vendor & Menu & Order & Notification -->|Ended logins| Redis
     Payment[PaymentService - placeholder]
 ```
 
-User/auth/admin, vendor, menu, and order operations are exposed through GraphQL. The client arrows describe API access, not an existing frontend. The gateway uses REST adapters, not Apollo Federation.
+User/auth/admin, vendor, menu, order, and notification operations are exposed through GraphQL. The client arrows describe API access, not an existing frontend. The gateway uses REST adapters, not Apollo Federation.
 
 ## 2. Domain service layout: follow STRICTLY
 
@@ -66,15 +73,16 @@ User/auth/admin, vendor, menu, and order operations are exposed through GraphQL.
     config/
     utils/
     middleware/           UserService's existing spelling
-    middlewares/          MenuService and OrderService's existing spelling
+    middlewares/          Every other service's spelling
 ```
 
-The middleware folders above are service-specific alternatives, not two folders to create in every service. `VendorService`, `MenuService`, and `OrderService` use `middlewares/`; `UserService` uses `middleware/`. `PaymentService` has no `src` implementation. Preserve the established spelling in each existing service rather than creating parallel folders or renaming them incidentally.
+The middleware folders above are service-specific alternatives, not two folders to create in every service. `VendorService`, `MenuService`, `OrderService`, and `NotificationService` use `middlewares/`; `UserService` uses `middleware/`. `PaymentService` has no `src` implementation. Preserve the established spelling in each existing service rather than creating parallel folders or renaming them incidentally.
 
 | Location | Responsibility | Placement rule |
 | --- | --- | --- |
 | `src/index.ts` | Startup, Express middleware registration, route mounting, database initialization, listening | Keep endpoint implementations and business rules out of the entry point |
 | `src/routes/` | HTTP methods, paths, controller bindings, authentication and role middleware attachment | Routes dispatch requests; do not put database queries or order calculations here |
+| `src/controllers/eventController.ts` | Reactions to events from other services | Consumers call these; validate the event with a Zod schema from `types/events.ts`, and make repeating it harmless |
 | `src/controllers/` | Request validation, domain behavior, database operations through local models, HTTP status and response construction | Existing business logic lives here; do not introduce a separate service/repository layer without an agreed architecture change |
 | `src/models/` | Mongoose schemas, model interfaces, persisted fields, defaults, constraints, timestamps | Keep persistence definitions here, not in routes, gateway resolvers, or request-type files |
 | `src/types/` | Request-body and other reusable TypeScript contracts | Define input shapes here; do not create Mongoose models or execute requests here |
@@ -107,6 +115,7 @@ Gateway/src/
       vendor.schema.ts
       menu.schema.ts
       order.schema.ts
+      notification.schema.ts
       index.ts
     resolvers/
       auth.resolver.ts
@@ -115,6 +124,7 @@ Gateway/src/
       vendor.resolver.ts
       menu.resolver.ts
       order.resolver.ts
+      notification.resolver.ts
       index.ts
     loaders/
       auth.api.ts
@@ -123,10 +133,13 @@ Gateway/src/
       vendor.api.ts
       menu.api.ts
       order.api.ts
+      notification.api.ts
     utils/
       buildCookieHeader.ts
       handleError.ts
-      orderPubSub.ts
+      livePubSub.ts
+      liveConnections.ts
+      visibleOutlet.ts
       queryLimits.ts
       outletLoader.ts
       nestedMenus.ts
@@ -135,6 +148,8 @@ Gateway/src/
     vendor.types.ts
     menu.types.ts
     order.types.ts
+    notification.types.ts
+    event.types.ts
     apiError.types.ts
   utils/
     context.ts
@@ -145,7 +160,7 @@ Gateway/src/
     requestLimit.ts
   config/
     redis.ts              Redis connection for shared limits
-    rabbitmq.ts           order event consumer
+    rabbitmq.ts           live event consumer
 ```
 
 ### Schema rules
@@ -234,11 +249,11 @@ Keep route protection visible in the route module. Place resource-ownership and 
 
 Keep runtime values in environment configuration and existing configuration modules. Do not commit secrets or generated `dist/` and `node_modules/` directories. Preserve exact directory casing in references and build contexts.
 
-Each service owns its dependency manifest, lockfile, compiler configuration, and Dockerfile. Container orchestration belongs in root `docker-compose.yaml`. Do not assume a root npm workspace exists. Redis holds shared limit counters ("Request protection") and copies of public pages ("Caching"); other uses need agreement. RabbitMQ carries order events only, as described in section 5; other uses need agreement.
+Each service owns its dependency manifest, lockfile, compiler configuration, and Dockerfile. Container orchestration belongs in root `docker-compose.yaml`. Do not assume a root npm workspace exists. Redis holds shared limit counters ("Request protection"), copies of public pages ("Caching"), and the times at which logins were ended ("Ended logins"); other uses need agreement. RabbitMQ carries the events listed in section 5.
 
-Gateway, UserService, VendorService, MenuService, and OrderService expose `typecheck` (`tsc --noEmit`), runnable with `npm --prefix <Service> run typecheck` or `pnpm --dir <Service> typecheck`. Dependency installation remains `npm ci` using the existing npm lockfiles. Their local `pnpm-workspace.yaml` files disable automatic dependency replacement before script execution; they do not create a shared root workspace. Add explicit portable exported types when necessary, rather than weakening compiler settings.
+Gateway, UserService, VendorService, MenuService, OrderService, and NotificationService expose `typecheck` (`tsc --noEmit`), runnable with `npm --prefix <Service> run typecheck` or `pnpm --dir <Service> typecheck`. Dependency installation remains `npm ci` using the existing npm lockfiles. Their local `pnpm-workspace.yaml` files disable automatic dependency replacement before script execution; they do not create a shared root workspace. Add explicit portable exported types when necessary, rather than weakening compiler settings.
 
-All five applications use two-stage Node 22 images, production-only runtime dependencies, and a non-root runtime user. Compose runs the gateway with `NODE_ENV=development` so that schema tools work locally. Root Compose is currently for local development: VendorService is published at `localhost:3001` (container port 3000), UserService at `localhost:3002`, MenuService at `localhost:3003`, OrderService at `localhost:3004`, and Gateway at `localhost:3000`. Gateway receives all four internal service base URLs; MenuService receives the VendorService base URL for outlet lookups; OrderService receives the VendorService and MenuService base URLs. Compose uses ordinary startup dependencies without health checks or readiness conditions; container startup order does not guarantee database or API readiness. UserService, VendorService, MenuService, and OrderService share a development-only JWT key fallback so local startup needs no extra environment setup; `JWT_KEY` can override it. Production configuration and hardening are deferred until explicitly requested by the user. Never commit a real signing key.
+All six applications use two-stage Node 22 images, production-only runtime dependencies, and a non-root runtime user. Compose runs the gateway with `NODE_ENV=development` so that schema tools work locally. Root Compose is currently for local development: VendorService is published at `localhost:3001` (container port 3000), UserService at `localhost:3002`, MenuService at `localhost:3003`, OrderService at `localhost:3004`, and Gateway at `localhost:3000`. Gateway receives all four internal service base URLs; MenuService receives the VendorService base URL for outlet lookups; OrderService receives the VendorService and MenuService base URLs. Compose uses ordinary startup dependencies without health checks or readiness conditions; container startup order does not guarantee database or API readiness. UserService, VendorService, MenuService, and OrderService share a development-only JWT key fallback so local startup needs no extra environment setup; `JWT_KEY` can override it. Production configuration and hardening are deferred until explicitly requested by the user. Never commit a real signing key.
 
 ### Request protection: follow STRICTLY
 
@@ -248,6 +263,18 @@ All five applications use two-stage Node 22 images, production-only runtime depe
 - Limits use `utils/rateLimiter.ts` with Redis, falling back to each process's memory when Redis is unset or unavailable. An unavailable limiter never blocks a request. Compose Redis stores nothing on disk.
 - `TRUST_PROXY` is the exact number of proxies in front of an application. UserService uses 1 behind the gateway, which passes the visitor address in `X-Forwarded-For`.
 - `graphql/utils/queryLimits.ts` limits depth, root operations, expanded fields, and tokens for HTTP and WebSocket operations. Introspection fields are exempt and disabled in production. One connection holds at most 20 subscriptions.
+
+### Ended logins: follow STRICTLY
+
+- Deleting an account or changing a password ends every login issued before that moment. UserService stores the time as `loginsValidFrom`, checks it on every request, and is always right. It also writes `login:revoked:<userId>` to Redis for one day, the lifetime of a token.
+- Every other service calls `isLoginRevoked` in its authentication middleware and answers 401. When Redis is unavailable the check passes, so an ended login can keep working in those services until its token expires. New services must include this check.
+- Tokens carry `at`, their issue time in milliseconds, taken before the password is checked. The password change response sets a new cookie, which keeps the current device logged in.
+- The gateway closes the account's WebSocket connections with code 4499.
+
+### Internal endpoints: follow STRICTLY
+
+- Personal data never travels in events. NotificationService looks up a name and email (`GET /api/internal/users/:id` in UserService) or an outlet's owner (`GET /api/vendor/internal/:vendorId/owner` in VendorService) when it needs them.
+- These routes require the `X-Service-Key` header to match `NOTIFICATION_SERVICE_KEY` and are closed when it is unset. The gateway never calls or forwards them. Give any future caller its own key.
 
 ### Caching: follow STRICTLY
 
@@ -262,18 +289,18 @@ All five applications use two-stage Node 22 images, production-only runtime depe
 
 For code changes, run the affected implemented service's `npm run build` and relevant checks for the behavior changed. Gateway contract changes need validation on both sides of the HTTP boundary. Report pre-existing failures and unavailable checks accurately; do not weaken compiler rules or claim unperformed verification.
 
-`UserService`, `VendorService`, `MenuService`, and `OrderService` have Node's built-in test runner and focused MongoDB integration tests under `tests/`; `npm test` builds the service and runs them against a temporary MongoDB process using `mongodb-memory-server-core`. Each service pins that MongoDB version in the `config.mongodbMemoryServer` field of its `package.json`; the first run downloads the binary to a shared user cache. Gateway's `npm test` builds it and tests account, vendor, menu, and order GraphQL-to-HTTP contracts against a local HTTP test server, including cookie forwarding, pagination, errors, and public field visibility. ESLint, Prettier, and a CI pipeline are not configured. Keep project-purpose content in `Readme.md`, and architecture, code placement, and contributor rules in this file. Root `AGENTS.md` directs agents to this document.
+`UserService`, `VendorService`, `MenuService`, `OrderService`, and `NotificationService` have Node's built-in test runner and focused MongoDB integration tests under `tests/`; `npm test` builds the service and runs them against a temporary MongoDB process using `mongodb-memory-server-core`. Each service pins that MongoDB version in the `config.mongodbMemoryServer` field of its `package.json`; the first run downloads the binary to a shared user cache. Gateway's `npm test` builds it and tests account, vendor, menu, and order GraphQL-to-HTTP contracts against a local HTTP test server, including cookie forwarding, pagination, errors, and public field visibility. ESLint, Prettier, and a CI pipeline are not configured. Keep project-purpose content in `Readme.md`, and architecture, code placement, and contributor rules in this file. Root `AGENTS.md` directs agents to this document.
 
 ### UserService-specific rules
 
 - Preserve `src/middleware/` and the existing auth/user/admin route modules. Runtime Zod schemas live in `src/types/userBody.ts`; existing registration/login request contracts infer their types from these schemas. Validation rejects unknown fields, invalid types, malformed IDs, and empty updates. Query parsing uses `res.locals.validatedQuery`, as in VendorService.
 - Public registration accepts `student` and `vendor` only. Admin accounts are provisioned directly in the development database; there is no public admin registration or seed command. Login remains role-specific and issues the existing one-day HS256 JWT in the `token` cookie only. The token is never included in a response body.
-- UserService verifies JWT payloads, then checks the account still exists and takes its current role from its own database. Deleted accounts are rejected with 401; admin routes require the current admin role. Other services still trust their verified JWT claims until expiry. Logout clears the cookie, and password changes do not revoke issued tokens.
+- UserService verifies JWT payloads, then checks the account still exists and takes its current role from its own database. Deleted accounts are rejected with 401; admin routes require the current admin role. Other services trust verified JWT claims unless the login was ended early ("Ended logins"). Logout only clears the cookie.
 - Contact is a required string, preserving leading zeros and formatting without country-specific restrictions. Emails are trimmed and lowercased at registration, login, and admin editing, with a unique persisted email index. No existing-record migration is included because there are no existing user records to preserve.
 - Profile updates allow name/contact only. Admin updates allow name/contact/email only, through both REST and GraphQL. Neither operation accepts role or password changes. Password changes require the current password and a nonempty new password string; passwords are not trimmed or subject to extra strength rules in this development pass.
 - Passwords are bcrypt-hashed in auth/password controllers. Model queries exclude passwords by default; login and password changes explicitly select them. Model JSON serialization removes password and the internal version key, including from newly created and login documents. Avoid lean/raw responses that bypass that serialization.
 - Admin listings accept integer `offset` (default 0, nonnegative) and `limit` (default 10, positive), capped at 50. Sort by `_id` ascending; return `users`, `total`, `offset`, `limit`, and `count`. Results and totals are separate reads and may differ during concurrent writes. The gateway exposes the same pagination and nullable response payloads/metadata for failures.
-- Duplicate emails, including concurrent creation or admin-edit conflicts, return 409. Validation returns 400 with field errors; missing target accounts return 404. Authentication fails with 401 and role denial with 403. Account deletion removes only the local account and clears its cookie; cross-service retention/cleanup remains deferred.
+- Duplicate emails, including concurrent creation or admin-edit conflicts, return 409. Validation returns 400 with field errors; missing target accounts return 404. Authentication fails with 401 and role denial with 403. Account deletion clears the personal fields and hides the account at once, then removes the record after `user.deleted` has been sent; other services react to the event.
 - `MONGO_URI` takes precedence; otherwise explicit `MONGO_USERNAME` and `MONGO_PASSWORD` are required. `MONGO_DB_NAME` defaults to and explicitly selects `userdb`. Startup validates the port and requires `JWT_KEY`, awaits MongoDB, then listens. Exported `createApp` allows integration tests without starting a second listener or database connection.
 - Account gateway adapters reuse `userServiceUrl` and `userRequestOptions` from `loaders/user.api.ts`, along with existing cookie/error helpers. Account validation errors are exposed through the shared GraphQL `ValidationError` type. Secure/SameSite=None token cookies are retained; cookie clearing uses the same options.
 - No persistent demo-data script, seed command, or fixture file is included. Demo accounts can be inserted directly using local, ignored `.env` settings; never commit credentials or add startup seeding.
@@ -366,9 +393,28 @@ All paths are relative to `/api/orders`:
 | `PATCH /:orderId/status` | Owning vendor | Set `accepted`, `completed`, or `cancelled` |
 | `PATCH /:orderId/cancel` | Owning student | Cancel a pending or confirmed order |
 
+### NotificationService-specific rules
+
+- One notification exists per source event and person, enforced by a unique index, so a repeated event has no effect. Notifications are kept for 90 days.
+- Vendors are told about new orders and cancellations by the student or system. Students are told about acceptance, completion, and cancellations they did not make. Texts live in `utils/orderMessages.ts`.
+- Email is sent for accepted and cancelled orders and for password changes. Sending is separate from handling the event: the email state is saved with the notification, claimed for two minutes, and retried with growing delays. Mail older than one hour is not sent. A refused address is not retried. A crash between sending and saving can repeat an email; the message ID stays the same.
+- Emails contain text and HTML; escape every value used in HTML. Email is off when `SMTP_URL` is empty. Compose sends to Mailpit, a local mail catcher readable at `http://localhost:8025`, and nothing leaves the machine.
+- Startup requires `JWT_KEY`, `USER_SERVICE_URL`, `VENDOR_SERVICE_URL`, `NOTIFICATION_SERVICE_KEY`, and `RABBITMQ_URL`. `MONGO_DB_NAME` defaults to `notificationdb`.
+
+#### Notification REST endpoints
+
+All paths are relative to `/api/notifications` and return only the logged-in account's notifications:
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /?offset=0&limit=10&unreadOnly=false` | List, newest first, with `unreadCount` |
+| `GET /:notificationId` | Retrieve one |
+| `PATCH /:notificationId/read` | Mark one as read |
+| `PATCH /read` | Mark all as read |
+
 ## 5. Persistence and domain behavior
 
-Compose runs a shared MongoDB instance with persistent `mongo_data` storage. Default logical databases are `userdb` for user, `vendordb` for vendor, `menudb` for menu, and `orderdb` for orders. These settings do not authorize cross-domain database access.
+Compose runs a shared MongoDB instance with persistent `mongo_data` storage. Default logical databases are `userdb` for user, `vendordb` for vendor, `menudb` for menu, `orderdb` for orders, and `notificationdb` for notifications. These settings do not authorize cross-domain database access.
 
 Models relate records through ObjectIds: vendors associate with users, menus have a vendor field, and orders record user/vendor IDs and embedded item snapshots. MenuService resolves outlet ownership and public visibility through VendorService HTTP endpoints. OrderService checks outlets and menu items over HTTP when an order is placed; no cross-service Mongoose population is used.
 
@@ -386,14 +432,33 @@ stateDiagram-v2
     accepted --> cancelled: Vendor
 ```
 
-### Order events
+### Events
 
-- Orders are placed and changed synchronously over HTTP. RabbitMQ only announces changes that have already been saved.
-- OrderService publishes `order.created`, `order.accepted`, `order.completed`, and `order.cancelled` to the durable topic exchange `munchmap.orders`. Messages contain `eventId`, `type`, `occurredAt`, `status`, `orderId`, `orderNumber`, `userId`, and `vendorId`.
-- Each event is stored in the order's `pendingEvents` in the same write as the change, and removed after the broker confirms it. Unsent events are retried every five seconds, so a RabbitMQ outage delays events without failing orders.
+Work that the user waits for happens over HTTP. RabbitMQ only announces changes that have already been saved, on one durable topic exchange per domain:
+
+| Exchange | Events | Published by | Received by |
+| --- | --- | --- | --- |
+| `munchmap.orders` | `order.created`, `order.accepted`, `order.completed`, `order.cancelled` | OrderService | Gateway, NotificationService |
+| `munchmap.outlets` | `outlet.updated`, `outlet.removed` | VendorService | Gateway, OrderService (`outlet.removed`) |
+| `munchmap.menus` | `menu.updated` | MenuService | Gateway |
+| `munchmap.users` | `user.deleted`, `user.password_changed` | UserService | Gateway, VendorService, OrderService, NotificationService |
+| `munchmap.notifications` | `notification.created` | NotificationService | Gateway |
+
+**Publishing**
+
+- Every message contains `eventId`, `type`, `occurredAt`, and record IDs. Order events add the status, numbers, outlet name, and `cancelledBy` (`student`, `vendor`, or `system`). Never put names, emails, or other personal data in an event.
+- Each event is stored in the record's `pendingEvents` in the same write as the change, and removed after the broker confirms it. Unsent events are retried every five seconds, so a RabbitMQ outage delays events without failing requests.
 - Delivery is at least once. Consumers must tolerate repeated or out-of-order events, using `eventId` where repetition matters.
-- Each gateway instance reads events through its own temporary queue and serves the `orderUpdated` and `outletOrderUpdated` subscriptions at `/graphql` over WebSocket (`graphql-transport-ws`). Access is checked when subscribing, and every update reloads the order from OrderService with the subscriber's cookie.
-- Live updates are not replayed: events that arrive while a client or gateway is disconnected are missed, so clients must reload orders after reconnecting. A consumer that must not miss events needs its own durable queue.
+
+**Services that must not miss events** use `config/eventQueue.ts`, which reads one durable quorum queue per service (`<service>.events`) and confirms a message only after it was handled. A failed message waits ten seconds in `<service>.events.retry` and is tried again for about an hour. Malformed messages, and those that never succeed, move to `<service>.events.failed`; nothing reads that queue, so check it when something looks wrong.
+
+- `user.deleted` for a vendor closes the outlet permanently and publishes `outlet.removed`. OrderService then cancels its pending, confirmed, and accepted orders.
+- `user.deleted` for a student cancels the orders the student could still have cancelled (pending and confirmed). Accepted orders stay with the vendor. NotificationService deletes the account's notifications.
+
+**Live updates**
+
+- Each gateway instance reads events through its own temporary queue and serves `orderUpdated`, `outletOrderUpdated`, `outletUpdated`, `menuUpdated`, and `notificationReceived` at `/graphql` over WebSocket (`graphql-transport-ws`). Access is checked when subscribing, and every update reloads the record from its service with the subscriber's cookie. A hidden outlet or item arrives as `success: false` without details.
+- Live updates are not replayed: events that arrive while a client or gateway is disconnected are missed, so clients must reload after reconnecting.
 - WebSocket connections serve subscriptions only. Browser origins must match the gateway host or be listed in `ALLOWED_ORIGINS`. The gateway runs without live updates when `RABBITMQ_URL` is unset.
 
 Transition enforcement belongs in `OrderService/src/controllers/orderController.ts`; allowed persisted statuses belong in `OrderService/src/models/Order.ts`. Do not introduce new transition semantics in gateway resolvers. Changes to payment confirmation, cancellation rules, numbering scope, or timezone require clarification when the task does not define them.
