@@ -16,6 +16,7 @@ The project brings the main activities involved in ordering food into one platfo
 - Outlet listings with names, locations, opening hours, and open/closed status.
 - Menu items with descriptions, prices, categories, image URLs, and availability.
 - Order creation with item quantities, totals calculated from the menu, a unique order number, and a daily number for each outlet.
+- Online payment before an order reaches the outlet, with automatic full refunds for cancelled orders. A sandbox allows trying this without real money.
 - Order retrieval and status updates for acceptance, completion, and cancellation.
 - Live updates for orders, outlets, and menus.
 - In-app and email notifications for orders and account security.
@@ -25,4 +26,4 @@ The project brings the main activities involved in ordering food into one platfo
 
 MunchMap is under development. The repository currently contains the backend implementation; a web or mobile interface is not included.
 
-Payment processing has not been implemented, so vendors accept orders without a payment check. Locations are currently stored as text, and an interactive map is not included. Payment integration and production hardening remain before the platform is ready for production use.
+Payments support Razorpay and a sandbox; the Razorpay connection has not been tried with a real account yet. Locations are currently stored as text, and an interactive map is not included. Production hardening remains before the platform is ready for production use.
