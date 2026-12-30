@@ -15,6 +15,8 @@ export default `#graphql
     orderDate: String!
     user: ID!
     vendor: ID!
+    outletName: String
+    outlet: Vendor
     items: [OrderItem!]!
     totalPrice: Float!
     currency: String!

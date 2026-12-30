@@ -16,6 +16,7 @@ export interface Order {
   orderDate: string;
   user: string;
   vendor: string;
+  outletName?: string;
   items: OrderItem[];
   totalPrice: number;
   currency: "INR";

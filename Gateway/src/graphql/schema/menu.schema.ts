@@ -2,6 +2,7 @@ export default `#graphql
   type MenuItem {
     _id: ID!
     vendor: ID!
+    outlet: Vendor
     name: String!
     description: String
     category: String
