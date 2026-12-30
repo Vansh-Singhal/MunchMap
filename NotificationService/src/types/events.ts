@@ -20,6 +20,8 @@ export const eventSchema = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("user.password_changed"), userId: objectId }),
   z.object({ ...base, type: z.literal("payment.refunded"), userId: objectId, orderId: objectId,
     amountPaise: z.number().int().positive() }),
+  z.object({ ...base, type: z.literal("outlet.approved"), vendorId: objectId }),
+  z.object({ ...base, type: z.literal("outlet.rejected"), vendorId: objectId }),
   z.object({ ...base, type: z.literal("user.deleted"), userId: objectId }),
 ]);
 

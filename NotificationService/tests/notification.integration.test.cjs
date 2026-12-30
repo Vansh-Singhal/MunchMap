@@ -117,6 +117,15 @@ test("refunds are announced with their amount", async () => {
   assert.equal(emails.length, 1);
 });
 
+test("owners hear whether their outlet was approved", async () => {
+  for (const type of ["outlet.approved", "outlet.rejected"]) {
+    await handleEvent({ eventId: type, type, occurredAt: new Date().toISOString(), vendorId });
+  }
+  await settle();
+  assert.deepEqual((await saved(ownerId)).map(({ title }) => title), ["Your outlet was approved", "Your outlet was not approved"]);
+  assert.equal(emails.length, 2);
+});
+
 test("temporary email problems are retried and permanent ones are not", async () => {
   mailError = Object.assign(new Error("busy"), { code: "EENVELOPE", responseCode: 451 });
   await handleEvent(orderEvent("order.accepted"));
