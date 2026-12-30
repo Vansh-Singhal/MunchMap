@@ -10,7 +10,9 @@ import {
   UpdateUserInput,
   UserResponse,
 } from "../../types/user.types";
-import { GQLContext } from "../../utils/context";
+import { GQLContext, RequestIdentity } from "../../utils/context";
+
+type AccountIdentity = RequestIdentity & Pick<GQLContext, "clientAddress">;
 
 export const userServiceUrl = (): string => {
   const url = process.env.USER_SERVICE_URL;
@@ -18,7 +20,7 @@ export const userServiceUrl = (): string => {
   return url.replace(/\/$/, "");
 };
 
-export const userRequestOptions = (ctx: GQLContext) => ({
+export const userRequestOptions = (ctx: AccountIdentity) => ({
   headers: {
     Cookie: buildCookieHeader(ctx.cookies),
     ...(ctx.clientAddress ? { "X-Forwarded-For": ctx.clientAddress } : {}),
@@ -29,7 +31,7 @@ export const userRequestOptions = (ctx: GQLContext) => ({
 
 export default {
   // GET /users/me
-  getMe: async (ctx: GQLContext): Promise<UserResponse> => {
+  getMe: async (ctx: AccountIdentity): Promise<UserResponse> => {
     try {
       const res = await axios.get<UserResponse>(`${userServiceUrl()}/users/me`, userRequestOptions(ctx));
       return res.data;
@@ -58,6 +60,9 @@ export default {
   ): Promise<BasicResponse> => {
     try {
       const res = await axios.put<BasicResponse>(`${userServiceUrl()}/users/me/password`, input, userRequestOptions(ctx));
+
+      setResponseCookies(ctx, res);
+
       return res.data;
     } catch (error) {
       return handleError(error);
