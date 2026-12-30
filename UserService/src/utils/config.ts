@@ -19,6 +19,21 @@ export const getPort = (): number => {
   return port;
 };
 
+const wholeNumber = (name: string, fallback: number, minimum: number): number => {
+  const value = Number(process.env[name] || fallback);
+  if (!Number.isSafeInteger(value) || value < minimum) throw new Error(`Invalid ${name}`);
+  return value;
+};
+
+export const getTrustedProxies = (): number => wholeNumber("TRUST_PROXY", 0, 0);
+
+export const getAttemptLimits = () => ({
+  loginPerVisitor: wholeNumber("LOGIN_LIMIT_PER_VISITOR", 5, 1),
+  loginPerEmail: wholeNumber("LOGIN_LIMIT_PER_EMAIL", 30, 1),
+  registration: wholeNumber("REGISTRATION_LIMIT", 100, 1),
+  password: wholeNumber("PASSWORD_LIMIT", 5, 1),
+});
+
 export const tokenCookieOptions: CookieOptions = {
   httpOnly: true, sameSite: "none", secure: true,
 };
