@@ -1,6 +1,6 @@
 import { Response } from "express";
 import VendorDB from "../models/Vendor";
-import { CreateVendorBody, UpdateVendorBody, VendorListQuery } from "../types/createVendorBody";
+import { CreateVendorBody, UpdateVendorBody, VendorBatchQuery, VendorListQuery } from "../types/createVendorBody";
 import { VendorAuthRequest } from "../types/authRequest";
 import { handleError, handleVendorError } from "../utils/handleError";
 import { clearPublic, readPublic } from "../utils/publicCache";
@@ -47,7 +47,9 @@ export const getVendorByUserId = async (
   req: VendorAuthRequest<{ userId: string }>, res: Response
 ): Promise<Response> => {
   try {
-    const vendor = await VendorDB.findOne({ user: req.params.userId, ...visibleOutlets(req) }).select(publicFields);
+    const { userId } = req.params;
+    const visible = req.vendorUserId === userId ? {} : visibleOutlets(req);
+    const vendor = await VendorDB.findOne({ user: userId, ...visible }).select(publicFields);
     if (!vendor) return handleError(res, "Vendor not found", 404);
     return res.status(200).json({ success: true, message: "Vendor retrieved successfully", vendor });
   } catch (error: unknown) {
@@ -87,6 +89,16 @@ export const getAllVendors = async (req: VendorAuthRequest, res: Response): Prom
       });
     });
     return res.status(200).type("json").send(body);
+  } catch (error: unknown) {
+    return handleVendorError(res, error);
+  }
+};
+
+export const getVendorBatch = async (req: VendorAuthRequest, res: Response): Promise<Response> => {
+  try {
+    const { ids }: VendorBatchQuery = res.locals.validatedQuery;
+    const vendors = await VendorDB.find({ _id: { $in: ids }, ...visibleOutlets(req) }).select(publicFields);
+    return res.status(200).json({ success: true, message: "Vendors retrieved successfully", vendors, count: vendors.length });
   } catch (error: unknown) {
     return handleVendorError(res, error);
   }
