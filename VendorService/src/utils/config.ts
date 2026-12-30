@@ -22,3 +22,10 @@ export const getPort = (): number => {
   }
   return port;
 };
+
+export const getRabbitMqUrl = (): string => {
+  const value = process.env.RABBITMQ_URL;
+  if (!value) throw new Error("RABBITMQ_URL is required");
+  if (!["amqp:", "amqps:"].includes(new URL(value).protocol)) throw new Error("Invalid RABBITMQ_URL");
+  return value;
+};

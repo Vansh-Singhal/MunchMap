@@ -3,13 +3,13 @@ import VendorDB from "../models/Vendor";
 import { CreateVendorBody, UpdateVendorBody, VendorBatchQuery, VendorListQuery } from "../types/createVendorBody";
 import { VendorAuthRequest } from "../types/authRequest";
 import { handleError, handleVendorError } from "../utils/handleError";
-import { clearPublic, readPublic } from "../utils/publicCache";
+import { dispatchOutletEvents, outletEvent } from "../utils/outletEvents";
+import { allOutlets, clearOutletPages, oneOutlet } from "../utils/outletPages";
+import { readPublic } from "../utils/publicCache";
 import { wantsLive } from "../utils/wantsLive";
 
 // Every response excludes the account association. Outlet _id remains public.
 const publicFields = "-user -__v";
-const allOutlets = "outlets";
-const oneOutlet = (vendorId: string): string => `outlet:${vendorId.toLowerCase()}`;
 const visibleOutlets = (req: VendorAuthRequest) => req.viewerRole === "admin" ? {} : { isActive: true };
 
 export const createVendor = async (
@@ -25,7 +25,7 @@ export const createVendor = async (
       isOpen: false,
       isActive: false,
     }).save();
-    const { user: _user, __v: _version, ...outlet } = vendor.toObject();
+    const { user: _user, __v: _version, pendingEvents: _events, ...outlet } = vendor.toObject();
     return res.status(201).json({ success: true, message: "Vendor created successfully", vendor: outlet });
   } catch (error: unknown) {
     return handleVendorError(res, error);
@@ -111,11 +111,12 @@ export const updateVendor = async (
   try {
     const vendor = await VendorDB.findOneAndUpdate(
       { _id: req.params.vendorId, user: req.vendorUserId },
-      { $set: req.body },
+      { $set: req.body, $push: { pendingEvents: outletEvent("updated") } },
       { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) return handleError(res, "Owned outlet not found", 404);
-    await clearPublic(allOutlets, oneOutlet(req.params.vendorId));
+    await clearOutletPages(req.params.vendorId);
+    void dispatchOutletEvents();
     return res.status(200).json({ success: true, message: "Vendor updated successfully", vendor });
   } catch (error: unknown) {
     return handleVendorError(res, error);
@@ -128,12 +129,14 @@ const setVendorActivation = async (
   if (!req.vendorUserId) return handleError(res, "Authentication required", 401);
   try {
     const vendor = await VendorDB.findOneAndUpdate(
-      { _id: req.params.vendorId, user: req.vendorUserId },
-      { $set: isActive ? { isActive: true } : { isActive: false, isOpen: false } },
+      { _id: req.params.vendorId, user: req.vendorUserId, ownerDeleted: { $ne: true } },
+      { $set: isActive ? { isActive: true } : { isActive: false, isOpen: false },
+        $push: { pendingEvents: outletEvent("updated") } },
       { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) return handleError(res, "Owned outlet not found", 404);
-    await clearPublic(allOutlets, oneOutlet(req.params.vendorId));
+    await clearOutletPages(req.params.vendorId);
+    void dispatchOutletEvents();
     return res.status(200).json({ success: true, message: `Vendor ${isActive ? "activated" : "deactivated"} successfully`, vendor });
   } catch (error: unknown) {
     return handleVendorError(res, error);
@@ -154,7 +157,7 @@ export const updateVendorStatus = async (
     const vendor = await VendorDB.findOneAndUpdate(
       { _id: req.params.vendorId, user: req.vendorUserId,
         ...(req.body.isOpen ? { isActive: true } : {}) },
-      { $set: { isOpen: req.body.isOpen } },
+      { $set: { isOpen: req.body.isOpen }, $push: { pendingEvents: outletEvent("updated") } },
       { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) {
@@ -164,7 +167,8 @@ export const updateVendorStatus = async (
       }
       return handleError(res, "Owned outlet not found", 404);
     }
-    await clearPublic(allOutlets, oneOutlet(req.params.vendorId));
+    await clearOutletPages(req.params.vendorId);
+    void dispatchOutletEvents();
     return res.status(200).json({ success: true, message: `Vendor status updated to ${vendor.isOpen ? "open" : "closed"}`, vendor });
   } catch (error: unknown) {
     return handleVendorError(res, error);

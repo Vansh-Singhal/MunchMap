@@ -1,5 +1,11 @@
 import { Schema, model, Types  } from "mongoose";
 
+export interface OutletEvent {
+  eventId: string;
+  type: "updated" | "removed";
+  occurredAt: Date;
+}
+
 export interface Vendor {
   _id: Types.ObjectId;
   user: Types.ObjectId;
@@ -12,9 +18,17 @@ export interface Vendor {
   phone?: string;
   isOpen: boolean;
   isActive: boolean;
+  ownerDeleted?: boolean;
+  pendingEvents: OutletEvent[];
   createdAt: Date;
   updatedAt: Date;
 }
+
+const OutletEventSchema = new Schema<OutletEvent>({
+  eventId: { type: String, required: true },
+  type: { type: String, required: true },
+  occurredAt: { type: Date, required: true },
+}, { _id: false });
 
 const VendorSchema = new Schema<Vendor>(
   {
@@ -43,11 +57,14 @@ const VendorSchema = new Schema<Vendor>(
       default: false,
     },
     isActive: { type: Boolean, default: false },
+    ownerDeleted: { type: Boolean, select: false },
+    pendingEvents: { type: [OutletEventSchema], select: false },
   },
   { timestamps: true }
 );
 
 VendorSchema.index({ isActive: 1, _id: 1 });
+VendorSchema.index({ "pendingEvents.eventId": 1 }, { sparse: true });
 
 const VendorDB = model<Vendor>("Vendor", VendorSchema);
 export default VendorDB;
