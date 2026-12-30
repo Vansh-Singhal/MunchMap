@@ -9,6 +9,12 @@ export const getMongoUri = (): string => {
   return `mongodb://${encodeURIComponent(MONGO_USERNAME)}:${encodeURIComponent(MONGO_PASSWORD)}@mongo-db:27017/${encodeURIComponent(getMongoDbName())}?authSource=admin`;
 };
 
+export const getCacheSeconds = (): number => {
+  const seconds = Number(process.env.CACHE_SECONDS || 60);
+  if (!Number.isSafeInteger(seconds) || seconds < 1) throw new Error("Invalid CACHE_SECONDS");
+  return seconds;
+};
+
 export const getPort = (): number => {
   const port = Number(process.env.PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
