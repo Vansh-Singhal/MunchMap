@@ -2,6 +2,7 @@ const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const { once } = require("node:events");
+const { randomUUID } = require("node:crypto");
 const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
 const { MongoMemoryServer } = require("mongodb-memory-server-core");
@@ -10,6 +11,7 @@ const Order = require("../dist/models/Order").default;
 const { indiaDate } = require("../dist/utils/orderDate");
 
 process.env.JWT_KEY = "order-integration-test-key";
+process.env.ORDER_LIMIT_PER_MINUTE = "1000";
 const id = () => new mongoose.Types.ObjectId().toString();
 const studentId = id(), otherStudentId = id(), adminId = id();
 const ownerId = id(), otherOwnerId = id();
@@ -44,7 +46,7 @@ const request = async (path, { method = "GET", body, auth } = {}) => {
   return { status: response.status, data: await response.json() };
 };
 const place = (auth = student, body = { vendorId: outletId, items: [{ menuItemId: sandwichId, quantity: 1 }] }) =>
-  request("/", { method: "POST", body, auth });
+  request("/", { method: "POST", body: { idempotencyKey: randomUUID(), ...body }, auth });
 const setStatus = (orderId, status, auth = owner) =>
   request("/" + orderId + "/status", { method: "PATCH", body: { status }, auth });
 const cancel = (orderId, auth = student) => request("/" + orderId + "/cancel", { method: "PATCH", auth });
@@ -192,7 +194,7 @@ test("orders are visible only to their student, outlet and admins", async () => 
 
   const page = (await request("/?offset=1&limit=1", { auth: admin })).data;
   assert.deepEqual([page.total, page.offset, page.limit, page.count, page.orders[0]._id], [2, 1, 1, 1, mine._id]);
-  for (const query of ["limit=0", "offset=-1", "limit=1.5", "other=1"]) {
+  for (const query of ["limit=0", "limit=51", "offset=-1", "limit=1.5", "other=1"]) {
     assert.equal((await request("/me?" + query, { auth: student })).status, 400);
   }
 });
@@ -227,4 +229,39 @@ test("simultaneous accept and cancel leave exactly one winner", async () => {
     assert.deepEqual([accepted.status, cancelled.status].sort(), [200, 409]);
     assert.equal((await Order.findById(_id)).status, accepted.status === 200 ? "accepted" : "cancelled");
   }
+});
+
+test("repeated checkouts return the original order and create nothing new", async () => {
+  const body = { idempotencyKey: randomUUID(), vendorId: outletId, items: [
+    { menuItemId: sandwichId, quantity: 1 }, { menuItemId: teaId, quantity: 2 }] };
+  const results = await Promise.all(Array.from({ length: 20 }, () => place(student, body)));
+  assert.deepEqual([...new Set(results.map((result) => result.status))].sort(), [200, 201]);
+  assert.equal(results.filter((result) => result.status === 201).length, 1);
+  assert.equal(new Set(results.map((result) => result.data.order._id)).size, 1);
+  assert.equal("idempotencyKey" in results[0].data.order, false);
+  assert.equal((await Order.findOne().select("+pendingEvents")).pendingEvents.length, 1);
+
+  upstreamMode = "failure";
+  const retry = { ...body, idempotencyKey: body.idempotencyKey.toUpperCase(), items: [...body.items].reverse() };
+  assert.equal((await place(student, retry)).status, 200);
+  upstreamMode = undefined;
+  assert.equal((await place(student, { ...body, items: body.items.slice(1) })).status, 409);
+  assert.equal(await Order.countDocuments(), 1);
+
+  assert.equal((await place(otherStudent, body)).status, 201);
+  for (const idempotencyKey of [undefined, "", "not-a-uuid", 5]) {
+    assert.equal((await place(student, { ...body, idempotencyKey })).status, 400);
+  }
+});
+
+test("a checkout refused by the outlet can be retried with the same key", async () => {
+  const body = { idempotencyKey: randomUUID(), vendorId: closedOutletId, items: [{ menuItemId: sandwichId, quantity: 1 }] };
+  assert.equal((await place(student, body)).status, 409);
+  assert.equal((await place(student, { ...body, vendorId: outletId })).status, 201);
+});
+
+test("orders without a key from before this rule do not conflict", async () => {
+  const first = (await place()).data.order._id, second = (await place()).data.order._id;
+  await Order.collection.updateMany({}, { $unset: { idempotencyKey: "" } });
+  assert.equal(await Order.countDocuments({ _id: { $in: [first, second] }, idempotencyKey: { $exists: false } }), 2);
 });

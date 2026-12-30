@@ -19,6 +19,7 @@ const request = async (path, { method = "GET", body, auth } = {}) => {
   });
   return { status: response.status, headers: response.headers, data: await response.json() };
 };
+const cookieToken = ({ headers }) => headers.get("set-cookie").match(/^token=([^;]+)/)[1];
 const assertPublic = (user) => {
   assert.equal("password" in user, false);
   assert.equal("__v" in user, false);
@@ -57,7 +58,8 @@ test("account and admin flows", async (t) => {
     const login = await request("/auth/login", { method: "POST", body: { email: details.email, password: "demo", role: "student" } });
     assert.equal(login.status, 200);
     assertPublic(login.data.user);
-    studentAuth = login.data.token;
+    assert.equal("token" in login.data, false);
+    studentAuth = cookieToken(login);
     assert.match(login.headers.get("set-cookie"), /HttpOnly/);
     assert.match(login.headers.get("set-cookie"), /Secure/);
     assert.match(login.headers.get("set-cookie"), /SameSite=None/);
@@ -81,7 +83,7 @@ test("account and admin flows", async (t) => {
   });
 
   await t.test("admin editing, pagination, conflicts and account-state authorization", async () => {
-    adminAuth = (await request("/auth/login", { method: "POST", body: { email: "admin@example.com", password: "demo", role: "admin" } })).data.token;
+    adminAuth = cookieToken(await request("/auth/login", { method: "POST", body: { email: "admin@example.com", password: "demo", role: "admin" } }));
     assert.ok(adminAuth);
     assert.equal((await request("/admin/users", { auth: studentAuth })).status, 403);
     for (const auth of ["tampered", jwt.sign({ id: studentId, role: "student" }, process.env.JWT_KEY, { expiresIn: -1 }), jwt.sign({ id: "bad", role: "admin" }, process.env.JWT_KEY)]) {
@@ -93,7 +95,8 @@ test("account and admin flows", async (t) => {
     listing.data.users.forEach(assertPublic);
     const next = await request("/admin/users?offset=1&limit=1", { auth: adminAuth });
     assert.equal(next.data.users[0]._id, listing.data.users[1]._id);
-    assert.equal((await request("/admin/users?limit=0", { auth: adminAuth })).status, 400);
+    for (const limit of [0, 51]) assert.equal((await request(`/admin/users?limit=${limit}`, { auth: adminAuth })).status, 400);
+    assert.equal((await request("/admin/users?limit=50", { auth: adminAuth })).status, 200);
     for (const method of ["GET", "PUT", "DELETE"]) {
       assert.equal((await request("/admin/users/invalid", { method, auth: adminAuth, ...(method === "PUT" ? { body: { name: "Test" } } : {}) })).status, 400);
       assert.equal((await request(`/admin/users/${new mongoose.Types.ObjectId()}`, { method, auth: adminAuth, ...(method === "PUT" ? { body: { name: "Test" } } : {}) })).status, 404);

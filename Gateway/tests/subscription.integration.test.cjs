@@ -12,8 +12,8 @@ const orderId = "507f1f77bcf86cd799439021", vendorId = "507f1f77bcf86cd799439022
 const event = { eventId: "event-1", type: "order.accepted", orderId, vendorId };
 const orderQuery = `subscription { orderUpdated(input: { orderId: "${orderId}" }) { success order { _id status } } }`;
 const outletQuery = "subscription { outletOrderUpdated { success order { _id status } } }";
-const previous = { order: process.env.ORDER_SERVICE_URL, vendor: process.env.VENDOR_SERVICE_URL, origins: process.env.WS_ALLOWED_ORIGINS };
-let upstream, gateway, sockets, port, status = "pending";
+const previous = { order: process.env.ORDER_SERVICE_URL, vendor: process.env.VENDOR_SERVICE_URL, origins: process.env.ALLOWED_ORIGINS };
+let upstream, gateway, sockets, port, status = "pending", retryAfter = 0;
 
 before(async () => {
   upstream = http.createServer((req, res) => {
@@ -34,9 +34,9 @@ before(async () => {
   const url = "http://127.0.0.1:" + upstream.address().port;
   process.env.ORDER_SERVICE_URL = url + "/api/orders";
   process.env.VENDOR_SERVICE_URL = url + "/api/vendor";
-  process.env.WS_ALLOWED_ORIGINS = "https://app.example.test";
+  process.env.ALLOWED_ORIGINS = "https://app.example.test";
   gateway = http.createServer();
-  sockets = createSubscriptionServer(gateway, createGraphqlSchema());
+  sockets = createSubscriptionServer(gateway, createGraphqlSchema(), async () => retryAfter);
   gateway.listen(0, "127.0.0.1");
   await once(gateway, "listening");
   port = gateway.address().port;
@@ -45,7 +45,7 @@ after(async () => {
   for (const socket of sockets.clients) socket.terminate();
   await new Promise((resolve) => gateway.close(resolve));
   await new Promise((resolve) => upstream.close(resolve));
-  for (const [key, value] of [["ORDER_SERVICE_URL", previous.order], ["VENDOR_SERVICE_URL", previous.vendor], ["WS_ALLOWED_ORIGINS", previous.origins]]) {
+  for (const [key, value] of [["ORDER_SERVICE_URL", previous.order], ["VENDOR_SERVICE_URL", previous.vendor], ["ALLOWED_ORIGINS", previous.origins]]) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
 });
@@ -110,4 +110,32 @@ test("browser connections are limited to the gateway and allowed origins", async
     assert.equal((await result).data.orderUpdated.success, true);
     await subscribed(0);
   }
+});
+
+test("query and request limits also apply to subscriptions", async () => {
+  const nested = "{ order ".repeat(9) + "{ _id }" + " }".repeat(9);
+  for (const [query, message] of [
+    [`subscription { orderUpdated(input: { orderId: "${orderId}" }) ${nested} }`, /at most 8 levels/],
+    [`subscription { outletOrderUpdated { ${"success ".repeat(1000)} } }`, /tokens/],
+    ["subscription {", /Syntax Error/],
+  ]) {
+    const result = await firstResult(connect("student"), query);
+    assert.ok((result.errors ?? result.failed).some((error) => message.test(error.message)));
+  }
+  retryAfter = 5;
+  const refused = await firstResult(connect("student"), orderQuery);
+  retryAfter = 0;
+  assert.equal(refused.failed.code, 4403);
+});
+
+test("one connection can only hold a limited number of subscriptions", async () => {
+  const client = connect("student");
+  const errors = [];
+  for (let index = 0; index < 21; index += 1) {
+    client.subscribe({ query: orderQuery }, { next() {}, complete() {}, error: (error) => errors.push(error) });
+  }
+  await subscribed(20);
+  assert.match(errors[0][0].message, /at most 20/);
+  await client.dispose();
+  await subscribed(0);
 });

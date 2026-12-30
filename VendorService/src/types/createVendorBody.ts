@@ -28,14 +28,14 @@ export const vendorUserIdSchema = z.strictObject({
   userId: z.string().regex(/^[a-fA-F0-9]{24}$/, "Invalid user ID"),
 });
 
-const integerQuery = (minimum: number) => z.string()
+const integerQuery = (minimum: number, maximum = Number.MAX_SAFE_INTEGER) => z.string()
   .regex(/^(0|[1-9]\d*)$/, "Expected a nonnegative integer")
   .transform(Number)
-  .pipe(z.number().int().min(minimum));
+  .pipe(z.number().int().min(minimum).max(maximum));
 
 export const vendorListSchema = z.strictObject({
   offset: integerQuery(0).default(0),
-  limit: integerQuery(1).default(10),
+  limit: integerQuery(1, 50).default(10),
 });
 
 export type CreateVendorBody = z.infer<typeof createVendorSchema>;

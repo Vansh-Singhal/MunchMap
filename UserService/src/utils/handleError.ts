@@ -5,6 +5,12 @@ export const handleError = (
   res: Response, message: string = "Unknown server error", statusCode: number = 500
 ): Response => res.status(statusCode).json({ success: false, message });
 
+export const handleTooManyAttempts = (res: Response, retryAfter: number): Response => {
+  const minutes = Math.ceil(retryAfter / 60);
+  res.set("Retry-After", String(retryAfter));
+  return handleError(res, `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`, 429);
+};
+
 export const handleUserError = (res: Response, error: unknown): Response => {
   if (error instanceof mongoose.mongo.MongoServerError && error.code === 11000) {
     return handleError(res, "User email already exists", 409);

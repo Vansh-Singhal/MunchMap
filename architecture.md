@@ -39,6 +39,9 @@ flowchart TD
     Order --> Mongo
     Order -->|Publishes order events| Rabbit[(RabbitMQ)]
     Rabbit -->|Order events| Gateway
+    Gateway --> Redis[(Redis)]
+    User -->|Attempt limits| Redis
+    Order -->|Order limits| Redis
     Payment[PaymentService - placeholder]
 ```
 
@@ -122,6 +125,7 @@ Gateway/src/
       buildCookieHeader.ts
       handleError.ts
       orderPubSub.ts
+      queryLimits.ts
   types/
     user.types.ts
     vendor.types.ts
@@ -131,8 +135,12 @@ Gateway/src/
   utils/
     context.ts
     config.ts
+    clientAddress.ts
+    rateLimiter.ts
+  middlewares/
+    requestLimit.ts
   config/
-    redis.ts              empty placeholder
+    redis.ts              Redis connection for shared limits
     rabbitmq.ts           order event consumer
 ```
 
@@ -213,11 +221,20 @@ Keep route protection visible in the route module. Place resource-ownership and 
 
 Keep runtime values in environment configuration and existing configuration modules. Do not commit secrets or generated `dist/` and `node_modules/` directories. Preserve exact directory casing in references and build contexts.
 
-Each service owns its dependency manifest, lockfile, compiler configuration, and Dockerfile. Container orchestration belongs in root `docker-compose.yaml`. Do not assume a root npm workspace exists. The Redis file is an empty placeholder and needs an agreed integration before use. RabbitMQ carries order events only, as described in section 5; other uses need agreement.
+Each service owns its dependency manifest, lockfile, compiler configuration, and Dockerfile. Container orchestration belongs in root `docker-compose.yaml`. Do not assume a root npm workspace exists. Redis holds only shared limit counters, as described in "Request protection"; other uses need agreement. RabbitMQ carries order events only, as described in section 5; other uses need agreement.
 
 Gateway, UserService, VendorService, MenuService, and OrderService expose `typecheck` (`tsc --noEmit`), runnable with `npm --prefix <Service> run typecheck` or `pnpm --dir <Service> typecheck`. Dependency installation remains `npm ci` using the existing npm lockfiles. Their local `pnpm-workspace.yaml` files disable automatic dependency replacement before script execution; they do not create a shared root workspace. Add explicit portable exported types when necessary, rather than weakening compiler settings.
 
-UserService, VendorService, MenuService, and OrderService use two-stage Node 22 images, production-only runtime dependencies, and a non-root runtime user. Gateway also uses Node 22 to satisfy Apollo's runtime requirements. Root Compose is currently for local development: VendorService is published at `localhost:3001` (container port 3000), UserService at `localhost:3002`, MenuService at `localhost:3003`, OrderService at `localhost:3004`, and Gateway at `localhost:3000`. Gateway receives all four internal service base URLs; MenuService receives the VendorService base URL for outlet lookups; OrderService receives the VendorService and MenuService base URLs. Compose uses ordinary startup dependencies without health checks or readiness conditions; container startup order does not guarantee database or API readiness. UserService, VendorService, MenuService, and OrderService share a development-only JWT key fallback so local startup needs no extra environment setup; `JWT_KEY` can override it. Production configuration and hardening are deferred until explicitly requested by the user. Never commit a real signing key.
+All five applications use two-stage Node 22 images, production-only runtime dependencies, and a non-root runtime user. Compose runs the gateway with `NODE_ENV=development` so that schema tools work locally. Root Compose is currently for local development: VendorService is published at `localhost:3001` (container port 3000), UserService at `localhost:3002`, MenuService at `localhost:3003`, OrderService at `localhost:3004`, and Gateway at `localhost:3000`. Gateway receives all four internal service base URLs; MenuService receives the VendorService base URL for outlet lookups; OrderService receives the VendorService and MenuService base URLs. Compose uses ordinary startup dependencies without health checks or readiness conditions; container startup order does not guarantee database or API readiness. UserService, VendorService, MenuService, and OrderService share a development-only JWT key fallback so local startup needs no extra environment setup; `JWT_KEY` can override it. Production configuration and hardening are deferred until explicitly requested by the user. Never commit a real signing key.
+
+### Request protection: follow STRICTLY
+
+- Only the gateway serves browsers. It accepts the origins in `ALLOWED_ORIGINS`, for HTTP and WebSocket alike, and CORS runs before every other middleware so that errors stay readable. Domain services send no CORS headers, and Compose publishes their ports on `127.0.0.1` only.
+- The gateway limits requests per network address (`REQUEST_LIMIT_PER_MINUTE`). This is a flood guard: many students share one campus address, so stricter limits count accounts, not addresses.
+- UserService limits login attempts per email and address (5 per 15 minutes) and per email (30 per hour), registrations per address (100 per hour), and wrong current passwords per account (5 per 15 minutes). Attempts are counted before the password check and cleared on success. OrderService limits placement per student (10 per minute). All are settings, return 429 with `Retry-After`, and live beside the operation they protect.
+- Limits use `utils/rateLimiter.ts` with Redis, falling back to each process's memory when Redis is unset or unavailable. An unavailable limiter never blocks a request. Compose Redis stores nothing on disk.
+- `TRUST_PROXY` is the exact number of proxies in front of an application. UserService uses 1 behind the gateway, which passes the visitor address in `X-Forwarded-For`.
+- `graphql/utils/queryLimits.ts` limits depth, root operations, expanded fields, and tokens for HTTP and WebSocket operations. Introspection fields are exempt and disabled in production. One connection holds at most 20 subscriptions.
 
 ### Verification and documentation
 
@@ -228,15 +245,15 @@ For code changes, run the affected implemented service's `npm run build` and rel
 ### UserService-specific rules
 
 - Preserve `src/middleware/` and the existing auth/user/admin route modules. Runtime Zod schemas live in `src/types/userBody.ts`; existing registration/login request contracts infer their types from these schemas. Validation rejects unknown fields, invalid types, malformed IDs, and empty updates. Query parsing uses `res.locals.validatedQuery`, as in VendorService.
-- Public registration accepts `student` and `vendor` only. Admin accounts are provisioned directly in the development database; there is no public admin registration or seed command. Login remains role-specific and issues the existing one-day HS256 JWT in the `token` cookie and response payload.
+- Public registration accepts `student` and `vendor` only. Admin accounts are provisioned directly in the development database; there is no public admin registration or seed command. Login remains role-specific and issues the existing one-day HS256 JWT in the `token` cookie only. The token is never included in a response body.
 - UserService verifies JWT payloads, then checks the account still exists and takes its current role from its own database. Deleted accounts are rejected with 401; admin routes require the current admin role. Other services still trust their verified JWT claims until expiry. Logout clears the cookie, and password changes do not revoke issued tokens.
 - Contact is a required string, preserving leading zeros and formatting without country-specific restrictions. Emails are trimmed and lowercased at registration, login, and admin editing, with a unique persisted email index. No existing-record migration is included because there are no existing user records to preserve.
 - Profile updates allow name/contact only. Admin updates allow name/contact/email only, through both REST and GraphQL. Neither operation accepts role or password changes. Password changes require the current password and a nonempty new password string; passwords are not trimmed or subject to extra strength rules in this development pass.
 - Passwords are bcrypt-hashed in auth/password controllers. Model queries exclude passwords by default; login and password changes explicitly select them. Model JSON serialization removes password and the internal version key, including from newly created and login documents. Avoid lean/raw responses that bypass that serialization.
-- Admin listings accept integer `offset` (default 0, nonnegative) and `limit` (default 10, positive), with no additional page-size cap. Sort by `_id` ascending; return `users`, `total`, `offset`, `limit`, and `count`. Results and totals are separate reads and may differ during concurrent writes. The gateway exposes the same pagination and nullable response payloads/metadata for failures.
+- Admin listings accept integer `offset` (default 0, nonnegative) and `limit` (default 10, positive), capped at 50. Sort by `_id` ascending; return `users`, `total`, `offset`, `limit`, and `count`. Results and totals are separate reads and may differ during concurrent writes. The gateway exposes the same pagination and nullable response payloads/metadata for failures.
 - Duplicate emails, including concurrent creation or admin-edit conflicts, return 409. Validation returns 400 with field errors; missing target accounts return 404. Authentication fails with 401 and role denial with 403. Account deletion removes only the local account and clears its cookie; cross-service retention/cleanup remains deferred.
 - `MONGO_URI` takes precedence; otherwise explicit `MONGO_USERNAME` and `MONGO_PASSWORD` are required. `MONGO_DB_NAME` defaults to and explicitly selects `userdb`. Startup validates the port and requires `JWT_KEY`, awaits MongoDB, then listens. Exported `createApp` allows integration tests without starting a second listener or database connection.
-- Account gateway adapters reuse `userServiceUrl` and `userRequestOptions` from `loaders/user.api.ts`, along with existing cookie/error helpers. Account validation errors are exposed through the shared GraphQL `ValidationError` type. Development CORS and Secure/SameSite=None token cookies are retained; cookie clearing uses the same options.
+- Account gateway adapters reuse `userServiceUrl` and `userRequestOptions` from `loaders/user.api.ts`, along with existing cookie/error helpers. Account validation errors are exposed through the shared GraphQL `ValidationError` type. Secure/SameSite=None token cookies are retained; cookie clearing uses the same options.
 - No persistent demo-data script, seed command, or fixture file is included. Demo accounts can be inserted directly using local, ignored `.env` settings; never commit credentials or add startup seeding.
 
 ### VendorService-specific rules
@@ -248,10 +265,10 @@ For code changes, run the affected implemented service's `npm run build` and rel
 - Optional campus, outlet description, image URL, and phone are editable outlet details. Campus and location are free text. Phone is a string; image URLs are HTTP(S) references, not an upload integration. No new arbitrary length limits or phone-country rules have been imposed.
 - Public responses omit `user` and the internal version key. They retain the outlet document ID and outlet details. Activated outlets remain listed when CLOSED. Deactivated outlets are excluded from non-admin listings and return 404 on non-admin lookup by outlet ID or user ID. Admin visibility requires a verified admin JWT, but admins still cannot write outlets. Owners can retrieve their own deactivated outlet through `/me` and manage it.
 - Activation/deactivation use dedicated actions, separate from OPEN/CLOSE and general details editing. Deactivation atomically sets `isActive: false` and `isOpen: false`; opening atomically requires `isActive: true`, preventing simultaneous OPEN and deactivation from leaving an inactive outlet open. Activation alone does not open a newly created or deactivated outlet. General edits cannot change `user`, `isActive`, or `isOpen`.
-- Listings accept `offset` (default 0) and `limit` (default 10). Both are integers; offset is nonnegative and limit is positive. No separate business page-size cap has been specified. Responses include `vendors`, `total` matching the viewer's visibility filter, `offset`, `limit`, and `count` returned. Sort by `_id` ascending to keep offset paging deterministic. Page results and totals are separate reads and may differ if records change during a request.
+- Listings accept `offset` (default 0) and `limit` (default 10). Both are integers; offset is nonnegative and limit is positive. `limit` is capped at 50. Responses include `vendors`, `total` matching the viewer's visibility filter, `offset`, `limit`, and `count` returned. Sort by `_id` ascending to keep offset paging deterministic. Page results and totals are separate reads and may differ if records change during a request.
 - Updates currently use the latest write to a field, without stale-edit rejection, as requested. Records without an explicit persisted `isActive: true` are hidden from non-admin browsing; no existing database records are automatically migrated.
 - `MONGO_URI` takes precedence for connection details; otherwise explicit `MONGO_USERNAME` and `MONGO_PASSWORD` are required. `MONGO_DB_NAME` defaults to `vendordb` and explicitly selects that database even when the URI omits a database or names another one. Startup awaits database connection and requires `JWT_KEY`.
-- Services are intended to communicate through the gateway. Wildcard credentialed CORS is deliberately retained in VendorService at the user's request while backend development continues; CORS hardening is deferred. This setting does not enforce gateway-only network access.
+- Browsers reach VendorService only through the gateway. The service sends no CORS headers.
 
 #### Vendor REST endpoints
 
@@ -279,9 +296,9 @@ Creation requires `outletName` and `location`; `campus`, `openingHours`, `descri
 - Anonymous browsing returns only explicitly listed items belonging to an active outlet. Unavailable items remain visible. Closed active outlets keep their menus visible. Public single-item lookup also hides unlisted items and items at deactivated/missing outlets with 404. Public outlet lookups deliberately omit identity cookies, including admin cookies; elevated browsing is not implemented for menus. Owners use dedicated management endpoints.
 - Runtime Zod schemas and inferred inputs live in `types/createMenuBody.ts`. Reject unknown fields, malformed IDs, empty edits, invalid types, non-HTTP(S) image references, negative prices, and prices with more than two decimal places. Optional descriptions/categories remain simple strings; image URLs are references, not uploads.
 - Currency is INR only. REST and GraphQL accept/return `price` in rupees and return `currency: "INR"`. Persist only integer `pricePaise`, including zero, bounded by JavaScript's safe integer range. Decimal digits are converted without floating-point multiplication or silent rounding. Responses omit `pricePaise` and `__v` using model serialization; do not bypass this with lean/raw responses.
-- Public and owner listings use integer offset/limit with defaults 0/10, ascending `_id` sort, no business page-size cap, and `menuItems`, `total`, `offset`, `limit`, and `count`. Public totals count only listed items; owner totals include unlisted items. Page and total reads are separate.
+- Public and owner listings use integer offset/limit with defaults 0/10, ascending `_id` sort, a maximum limit of 50, and `menuItems`, `total`, `offset`, `limit`, and `count`. Public totals count only listed items; owner totals include unlisted items. Page and total reads are separate.
 - VendorService requests time out after five seconds. Upstream authorization/not-found responses retain 401/403/404; network errors, timeouts, malformed payloads, and upstream server failures return 503 without exposing credentials or internal upstream errors. Ownership and public visibility are checked per request, without a distributed transaction; simultaneous changes across services can race.
-- `MONGO_URI` takes precedence, explicit database selection defaults to `menudb`, and startup requires `JWT_KEY` and `VENDOR_SERVICE_URL` (including `/api/vendor`) before awaiting MongoDB and listening. Export `createApp` for tests. Keep the development CORS convention consistent with the other services.
+- `MONGO_URI` takes precedence, explicit database selection defaults to `menudb`, and startup requires `JWT_KEY` and `VENDOR_SERVICE_URL` (including `/api/vendor`) before awaiting MongoDB and listening. Export `createApp` for tests. Browsers reach the service only through the gateway, so it sends no CORS headers.
 - Gateway menu adapters use `MENU_SERVICE_URL` including `/api/menu`, five-second timeouts, existing cookie/error helpers, shared GraphQL `ValidationError`, and nullable payload/metadata fields on failures. Gateway owns no menu pricing or visibility rules.
 - This replaces the prototype account-ID association and rupee persistence shape. No automatic migration or destructive cleanup of legacy menu records is performed. Existing prototype data needs an explicitly agreed migration before reuse.
 
@@ -302,6 +319,7 @@ All paths are relative to `/api/menu`:
 
 ### OrderService-specific rules
 
+- Every placement carries an `idempotencyKey` UUID, unique per student through a partial index that ignores older orders without one. Repeating a key with the same basket returns the original order with 200, before any outlet or menu lookup; a different basket returns 409. Clients create one key per checkout and reuse it only when retrying.
 - Only students place orders. The request contains `vendorId` (outlet document ID) and 1 to 50 distinct items with `menuItemId` and `quantity`; Zod schemas live in `types/orderBody.ts`. Prices, names, totals, and status are never accepted from the client.
 - Placement checks VendorService for an active, open outlet and MenuService for each listed item, its outlet, price, and availability. These lookups are anonymous, time out after five seconds, and fail closed with 503. Transport lives in `utils/serviceApi.ts`, `utils/vendorApi.ts`, and `utils/menuApi.ts`; decisions stay in the controller. Outlets and prices can change between the lookup and the save because no distributed transaction is used.
 - Orders embed item snapshots. Money persists as integer `pricePaise` and `totalPaise`; responses return rupee `price` and `totalPrice` with `currency: "INR"` through model serialization.
@@ -353,14 +371,14 @@ stateDiagram-v2
 - Delivery is at least once. Consumers must tolerate repeated or out-of-order events, using `eventId` where repetition matters.
 - Each gateway instance reads events through its own temporary queue and serves the `orderUpdated` and `outletOrderUpdated` subscriptions at `/graphql` over WebSocket (`graphql-transport-ws`). Access is checked when subscribing, and every update reloads the order from OrderService with the subscriber's cookie.
 - Live updates are not replayed: events that arrive while a client or gateway is disconnected are missed, so clients must reload orders after reconnecting. A consumer that must not miss events needs its own durable queue.
-- WebSocket connections serve subscriptions only. Browser origins must match the gateway host or be listed in `WS_ALLOWED_ORIGINS`. The gateway runs without live updates when `RABBITMQ_URL` is unset.
+- WebSocket connections serve subscriptions only. Browser origins must match the gateway host or be listed in `ALLOWED_ORIGINS`. The gateway runs without live updates when `RABBITMQ_URL` is unset.
 
 Transition enforcement belongs in `OrderService/src/controllers/orderController.ts`; allowed persisted statuses belong in `OrderService/src/models/Order.ts`. Do not introduce new transition semantics in gateway resolvers. Changes to payment confirmation, cancellation rules, numbering scope, or timezone require clarification when the task does not define them.
 
 ## 6. Existing limitations: do not mistake these for architectural rules
 
 - Orders can be accepted without payment because payment processing does not exist yet.
-- Services use wildcard credentialed CORS; VendorService retains it by explicit user instruction for now. Secure-cookie behavior needs suitable environment configuration.
+- Browsers may block the login cookie when the website and the gateway are on unrelated domains. Host them under one parent domain.
 - `npm start` uses `ts-node`; implemented Dockerfiles build and run `dist/index.js`. Development/production script and Docker separation remain existing TODOs.
 - `PaymentService` has no application code or build script and is absent from Compose. Do not infer a provider, webhook contract, or payment workflow from the placeholder.
 

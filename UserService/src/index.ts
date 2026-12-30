@@ -1,10 +1,10 @@
 import express, { ErrorRequestHandler, Express } from "express";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
-import cors from "cors";
 dotenv.config();
 
-import { getPort } from "./utils/config";
+import { getPort, getTrustedProxies } from "./utils/config";
+import { connectRedis } from "./config/redis";
 import connectDB from "./config/dbconfig";
 import authRoutes from "./routes/authRoutes";
 import userRoutes from "./routes/userRoutes";
@@ -12,7 +12,7 @@ import adminRoutes from "./routes/adminRoutes";
 
 export const createApp = (): Express => {
   const app = express();
-  app.use(cors({ origin: "*", credentials: true }));
+  app.set("trust proxy", getTrustedProxies());
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
@@ -37,6 +37,7 @@ export const createApp = (): Express => {
 const start = async (): Promise<void> => {
   const port = getPort();
   if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
+  connectRedis();
   await connectDB();
   createApp().listen(port, () => {
     console.log(`User service is running on port ${port}`);

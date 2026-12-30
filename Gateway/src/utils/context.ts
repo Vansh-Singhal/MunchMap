@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { IncomingHttpHeaders } from "http";
+import { clientAddress } from "./clientAddress";
 
 export interface GQLContext {
   req: Request;
@@ -7,6 +8,7 @@ export interface GQLContext {
   cookies: Record<string, string | undefined>;
   token?: string; // token may or may not exist
   headers: IncomingHttpHeaders;
+  clientAddress?: string;
 }
 
 export type RequestIdentity = Pick<GQLContext, "cookies">;
@@ -26,5 +28,6 @@ export const buildContext = async ({
     cookies,
     token: cookies.token, // string | undefined
     headers: req.headers,
+    clientAddress: clientAddress(req),
   };
 };

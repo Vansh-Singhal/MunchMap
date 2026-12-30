@@ -1,18 +1,18 @@
 import express, { ErrorRequestHandler, Express } from "express";
 import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
-import cors from "cors";
 dotenv.config();
 
-import { getMenuServiceUrl, getPort, getRabbitMqUrl, getVendorServiceUrl } from "./utils/config";
+import { getMenuServiceUrl, getOrderLimit, getPort, getRabbitMqUrl, getVendorServiceUrl } from "./utils/config";
 import connectDB from "./config/dbconfig";
 import { connectRabbitMq } from "./config/rabbitmq";
+import { connectRedis } from "./config/redis";
+import OrderDB from "./models/Order";
 import { startOrderEventRetries } from "./utils/orderEvents";
 import router from "./routes/orderRouter";
 
 export const createApp = (): Express => {
   const app = express();
-  app.use(cors({ origin: "*", credentials: true }));
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
@@ -38,7 +38,10 @@ const start = async (): Promise<void> => {
   getVendorServiceUrl();
   getMenuServiceUrl();
   getRabbitMqUrl();
+  getOrderLimit();
+  connectRedis();
   await connectDB();
+  await OrderDB.init();
   await connectRabbitMq();
   startOrderEventRetries();
   createApp().listen(port, () => {

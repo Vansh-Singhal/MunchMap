@@ -39,7 +39,7 @@ export default `#graphql
     errors: [ValidationError!]
   }
   input OrderItemInput { menuItemId: ID!, quantity: Int! }
-  input CreateOrderInput { vendorId: ID!, items: [OrderItemInput!]! }
+  input CreateOrderInput { idempotencyKey: ID!, vendorId: ID!, items: [OrderItemInput!]! }
   input OrderIdInput { orderId: ID! }
   input OrderPaginationInput { offset: Int = 0, limit: Int = 10 }
   input UpdateOrderStatusInput { orderId: ID!, status: OrderStatusUpdate! }

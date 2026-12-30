@@ -25,6 +25,7 @@ export interface Order {
 }
 
 export interface CreateOrderInput {
+  idempotencyKey: string;
   vendorId: string;
   items: { menuItemId: string; quantity: number }[];
 }
