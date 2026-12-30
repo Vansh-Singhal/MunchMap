@@ -8,7 +8,6 @@ export default ` #graphql
         message: String!
         errors: [ValidationError!]
         user: User
-        token: String
     }
 
     # ------------------------------------------------------

@@ -16,7 +16,6 @@ export const authResolvers = {
       context: GQLContext
     ): Promise<AuthResponse> => {
       return authAPI.registerUser(input, context);
-      // returns: { success, message, user, token }
     },
 
     loginUser: async (
@@ -25,7 +24,6 @@ export const authResolvers = {
       context: GQLContext
     ): Promise<AuthResponse> => {
       return authAPI.loginUser(input, context);
-      // returns: { success, message, user, token }
     },
 
     logoutUser: async (
@@ -34,7 +32,6 @@ export const authResolvers = {
       context: GQLContext
     ): Promise<BasicResponse> => {
       return authAPI.logoutUser(context);
-      // returns: { success, message }
     },
   },
 };
