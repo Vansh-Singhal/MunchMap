@@ -1,5 +1,5 @@
 import { createServer, Server } from "node:http";
-import { collectDefaultMetrics, Gauge, Histogram, register } from "prom-client";
+import { collectDefaultMetrics, Gauge, Histogram, register } from "@prometheus-io/client";
 import { errorName, logger } from "./logger";
 
 const stopLimitMs = 20 * 1000;

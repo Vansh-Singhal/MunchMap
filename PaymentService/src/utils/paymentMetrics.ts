@@ -1,4 +1,4 @@
-import { Gauge } from "prom-client";
+import { Gauge } from "@prometheus-io/client";
 import { isDatabaseReady } from "../config/dbconfig";
 import PaymentDB from "../models/Payment";
 
