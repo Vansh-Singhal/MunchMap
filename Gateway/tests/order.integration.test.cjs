@@ -52,9 +52,9 @@ const execute = async (query, variables) => {
 };
 
 test("order operations keep the REST contract and forward the cookie", async () => {
-  const items = [{ menuItemId, quantity: 2 }];
+  const items = [{ menuItemId, quantity: 2 }], idempotencyKey = "4f9c1b52-6a57-4a37-9a51-0d1d8a3c0f11";
   for (const operation of [
-    { name: "createOrder", type: "CreateOrderInput!", input: { vendorId, items }, method: "POST", path: "", body: { vendorId, items } },
+    { name: "createOrder", type: "CreateOrderInput!", input: { idempotencyKey, vendorId, items }, method: "POST", path: "", body: { idempotencyKey, vendorId, items } },
     { name: "getOrderById", kind: "query", type: "OrderIdInput!", input: { orderId }, method: "GET", path: "/" + orderId },
     { name: "updateOrderStatus", type: "UpdateOrderStatusInput!", input: { orderId, status: "accepted" }, method: "PATCH", path: "/" + orderId + "/status", body: { status: "accepted" } },
     { name: "cancelMyOrder", type: "OrderIdInput!", input: { orderId }, method: "PATCH", path: "/" + orderId + "/cancel" },
@@ -90,6 +90,6 @@ test("order failures stay structured and unsupported input is rejected", async (
   const confirm = await run("mutation($input: UpdateOrderStatusInput!) { updateOrderStatus(input: $input) { success } }", { input: { orderId, status: "confirmed" } });
   assert.ok(confirm.errors.length);
   const priced = await run("mutation($input: CreateOrderInput!) { createOrder(input: $input) { success } }",
-    { input: { vendorId, items: [{ menuItemId, quantity: 1, price: 1 }] } });
+    { input: { idempotencyKey: "key", vendorId, items: [{ menuItemId, quantity: 1, price: 1 }] } });
   assert.ok(priced.errors.length);
 });
