@@ -3,10 +3,13 @@ import { Schema, model, Types } from "mongoose";
 export const orderStatuses = ["pending", "confirmed", "accepted", "completed", "cancelled"] as const;
 export type OrderStatus = typeof orderStatuses[number];
 
+export type Canceller = "student" | "vendor" | "system";
+
 export interface PendingOrderEvent {
   eventId: string;
   type: "created" | Exclude<OrderStatus, "pending">;
   status: OrderStatus;
+  cancelledBy?: Canceller;
   occurredAt: Date;
 }
 
@@ -55,6 +58,7 @@ const PendingOrderEventSchema = new Schema<PendingOrderEvent>({
   eventId: { type: String, required: true },
   type: { type: String, required: true },
   status: { type: String, enum: orderStatuses, required: true },
+  cancelledBy: { type: String },
   occurredAt: { type: Date, required: true },
 }, { _id: false });
 

@@ -127,8 +127,10 @@ const vendorTransitions: Record<UpdateOrderStatusBody["status"], OrderStatus[]> 
 const changeStatus = async (
   owned: { _id: string; user?: string; vendor?: string }, from: OrderStatus[], to: OrderStatus, res: Response
 ): Promise<Response> => {
+  const cancelledBy = to !== "cancelled" ? undefined : owned.user ? "student" : "vendor";
   const order = await OrderDB.findOneAndUpdate(
-    { ...owned, status: { $in: from } }, { $set: { status: to }, $push: { pendingEvents: orderEvent(to) } },
+    { ...owned, status: { $in: from } },
+    { $set: { status: to }, $push: { pendingEvents: orderEvent(to, cancelledBy) } },
     { returnDocument: "after", runValidators: true }
   );
   if (order) {
