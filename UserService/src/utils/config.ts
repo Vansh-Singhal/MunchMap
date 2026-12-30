@@ -1,4 +1,4 @@
-import { CookieOptions } from "express";
+import { CookieOptions, Response } from "express";
 
 export const getMongoDbName = (): string => process.env.MONGO_DB_NAME?.trim() || "userdb";
 
@@ -36,4 +36,14 @@ export const getAttemptLimits = () => ({
 
 export const tokenCookieOptions: CookieOptions = {
   httpOnly: true, sameSite: "none", secure: true,
+};
+
+export const setLoginCookie = (res: Response, token: string): Response =>
+  res.cookie("token", token, { ...tokenCookieOptions, maxAge: 24 * 60 * 60 * 1000 });
+
+export const getRabbitMqUrl = (): string => {
+  const value = process.env.RABBITMQ_URL;
+  if (!value) throw new Error("RABBITMQ_URL is required");
+  if (!["amqp:", "amqps:"].includes(new URL(value).protocol)) throw new Error("Invalid RABBITMQ_URL");
+  return value;
 };

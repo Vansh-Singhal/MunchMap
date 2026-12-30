@@ -3,7 +3,7 @@ import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import UserDB from "../models/User";
 import { generateToken } from "../utils/generateToken";
-import { tokenCookieOptions } from "../utils/config";
+import { setLoginCookie, tokenCookieOptions } from "../utils/config";
 import { RegisterRequestBody } from "../types/RegisterReq";
 import { LoginRequestBody } from "../types/LoginReq";
 import { clearLoginAttempts, useLoginAttempt, useRegistration } from "../utils/attemptLimits";
@@ -32,16 +32,14 @@ export const loginUser = async (
     const address = req.ip ?? "unknown";
     const retryAfter = await useLoginAttempt(email, address);
     if (retryAfter) return handleTooManyAttempts(res, retryAfter);
+    const issuedAt = Date.now();
     const user = await UserDB.findOne({ email }).select("+password");
     const matches = await bcrypt.compare(password, user?.password ?? unknownAccountHash);
     if (!user || role !== user.role || !matches) {
       return handleError(res, "Email or password incorrect for role", 401);
     }
     await clearLoginAttempts(email, address);
-    const token = generateToken(user);
-    return res.status(200)
-      .cookie("token", token, { ...tokenCookieOptions, maxAge: 24 * 60 * 60 * 1000 })
-      .json({ success: true, message: `Welcome back, ${user.name}`, user });
+    return setLoginCookie(res, generateToken(user, issuedAt)).status(200).json({ success: true, message: `Welcome back, ${user.name}`, user });
   } catch (error: unknown) {
     return handleUserError(res, error);
   }

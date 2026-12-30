@@ -3,8 +3,10 @@ import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 dotenv.config();
 
-import { getPort, getTrustedProxies } from "./utils/config";
+import { getPort, getRabbitMqUrl, getTrustedProxies } from "./utils/config";
+import { connectRabbitMq } from "./config/rabbitmq";
 import { connectRedis } from "./config/redis";
+import { startAccountEventRetries } from "./utils/accountEvents";
 import connectDB from "./config/dbconfig";
 import authRoutes from "./routes/authRoutes";
 import userRoutes from "./routes/userRoutes";
@@ -37,8 +39,11 @@ export const createApp = (): Express => {
 const start = async (): Promise<void> => {
   const port = getPort();
   if (!process.env.JWT_KEY) throw new Error("JWT_KEY is required");
+  getRabbitMqUrl();
   connectRedis();
   await connectDB();
+  await connectRabbitMq();
+  startAccountEventRetries();
   createApp().listen(port, () => {
     console.log(`User service is running on port ${port}`);
   });
