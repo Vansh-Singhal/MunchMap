@@ -3,9 +3,11 @@ import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 dotenv.config();
 
-import { getMenuServiceUrl, getPort, getRabbitMqUrl, getVendorServiceUrl } from "./utils/config";
+import { getMenuServiceUrl, getOrderLimit, getPort, getRabbitMqUrl, getVendorServiceUrl } from "./utils/config";
 import connectDB from "./config/dbconfig";
 import { connectRabbitMq } from "./config/rabbitmq";
+import { connectRedis } from "./config/redis";
+import OrderDB from "./models/Order";
 import { startOrderEventRetries } from "./utils/orderEvents";
 import router from "./routes/orderRouter";
 
@@ -36,7 +38,10 @@ const start = async (): Promise<void> => {
   getVendorServiceUrl();
   getMenuServiceUrl();
   getRabbitMqUrl();
+  getOrderLimit();
+  connectRedis();
   await connectDB();
+  await OrderDB.init();
   await connectRabbitMq();
   startOrderEventRetries();
   createApp().listen(port, () => {

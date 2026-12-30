@@ -17,6 +17,12 @@ export const getPort = (): number => {
   return port;
 };
 
+export const getOrderLimit = (): number => {
+  const limit = Number(process.env.ORDER_LIMIT_PER_MINUTE || 10);
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error("Invalid ORDER_LIMIT_PER_MINUTE");
+  return limit;
+};
+
 const getServiceUrl = (name: string): string => {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is required`);
