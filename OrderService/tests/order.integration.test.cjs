@@ -35,7 +35,7 @@ const menu = [
   { _id: otherItemId, vendor: otherOutletId, name: "Juice", price: 30, currency: "INR", isAvailable: true },
 ];
 
-let mongo, server, upstream, baseUrl, upstreamMode, leakedCookie;
+let mongo, server, upstream, baseUrl, upstreamMode, leakedCookie, cachedLookup;
 const request = async (path, { method = "GET", body, auth } = {}) => {
   const response = await fetch(baseUrl + path, {
     method,
@@ -60,6 +60,7 @@ before(async () => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(data));
     };
+    if (req.headers["cache-control"] !== "no-cache") cachedLookup = req.url;
     if (upstreamMode === "failure") return send(500, { message: "private upstream failure" });
     if (upstreamMode === "invalid") return send(200, { success: true, vendor: {}, menu: {} });
     if (req.url === "/api/vendor/me") {
@@ -158,6 +159,7 @@ test("orders need an open outlet with available items of its own", async () => {
   }
   assert.equal(await Order.countDocuments(), 0);
   assert.equal(leakedCookie, undefined);
+  assert.equal(cachedLookup, undefined);
 });
 
 test("simultaneous orders get unique order numbers and per-outlet daily numbers", async () => {
