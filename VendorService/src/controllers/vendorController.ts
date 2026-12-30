@@ -1,4 +1,4 @@
-import { Response } from "express";
+import { Request, Response } from "express";
 import VendorDB from "../models/Vendor";
 import { CreateVendorBody, UpdateVendorBody, VendorBatchQuery, VendorListQuery } from "../types/createVendorBody";
 import { VendorAuthRequest } from "../types/authRequest";
@@ -8,7 +8,7 @@ import { allOutlets, clearOutletPages, oneOutlet } from "../utils/outletPages";
 import { readPublic } from "../utils/publicCache";
 import { wantsLive } from "../utils/wantsLive";
 
-// Every response excludes the account association. Outlet _id remains public.
+// Public responses exclude the account association. Outlet _id remains public.
 const publicFields = "-user -__v";
 const visibleOutlets = (req: VendorAuthRequest) => req.viewerRole === "admin" ? {} : { isActive: true };
 
@@ -99,6 +99,16 @@ export const getVendorBatch = async (req: VendorAuthRequest, res: Response): Pro
     const { ids }: VendorBatchQuery = res.locals.validatedQuery;
     const vendors = await VendorDB.find({ _id: { $in: ids }, ...visibleOutlets(req) }).select(publicFields);
     return res.status(200).json({ success: true, message: "Vendors retrieved successfully", vendors, count: vendors.length });
+  } catch (error: unknown) {
+    return handleVendorError(res, error);
+  }
+};
+
+export const getOutletOwner = async (req: Request<{ vendorId: string }>, res: Response): Promise<Response> => {
+  try {
+    const vendor = await VendorDB.findOne({ _id: req.params.vendorId, ownerDeleted: { $ne: true } }).select("user");
+    if (!vendor) return handleError(res, "Vendor not found", 404);
+    return res.status(200).json({ success: true, message: "Owner found", owner: vendor.user });
   } catch (error: unknown) {
     return handleVendorError(res, error);
   }

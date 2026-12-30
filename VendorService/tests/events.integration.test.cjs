@@ -79,3 +79,17 @@ test("logins from before a revocation are refused, newer ones work", async () =>
   assert.equal((await request("/me", { auth: jwt.sign({ id: ownerId, role: "vendor", iat: 1 }, process.env.JWT_KEY) })).status, 401);
   assert.equal((await request("/me", { auth: token() })).status, 200);
 });
+
+test("only the notification service can look up an outlet's owner", async () => {
+  const get = async (key) => {
+    const response = await fetch(`${baseUrl}/internal/${outlet.id}/owner`, { headers: key ? { "X-Service-Key": key } : {} });
+    return { status: response.status, data: await response.json() };
+  };
+  delete process.env.NOTIFICATION_SERVICE_KEY;
+  assert.equal((await get("undefined")).status, 403);
+  process.env.NOTIFICATION_SERVICE_KEY = "internal-key";
+  for (const key of [undefined, "wrong"]) assert.equal((await get(key)).status, 403);
+  assert.equal((await get("internal-key")).data.owner, ownerId);
+  await handleUserDeleted(deletion());
+  assert.equal((await get("internal-key")).status, 404);
+});

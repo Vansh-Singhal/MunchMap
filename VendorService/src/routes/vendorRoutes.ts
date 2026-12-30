@@ -7,11 +7,13 @@ import {
   updateVendor,
   updateVendorStatus,
   getMyVendor,
+  getOutletOwner,
   getVendorById,
   activateVendor,
   deactivateVendor,
 } from "../controllers/vendorController";
 import { requireVendor, identifyViewer } from "../middlewares/authMiddleware";
+import { requireServiceKey } from "../middlewares/serviceKey";
 import { validateRequest } from "../middlewares/validateRequest";
 import {
   createVendorSchema, updateVendorSchema, vendorStatusSchema,
@@ -35,6 +37,8 @@ router.get("/user/:userId", identifyViewer, validateRequest(vendorUserIdSchema, 
 router.get("/", identifyViewer, validateRequest(vendorListSchema, "query"), getAllVendors);
 
 router.get("/batch", identifyViewer, validateRequest(vendorBatchSchema, "query"), getVendorBatch);
+
+router.get("/internal/:vendorId/owner", requireServiceKey, validateRequest(vendorIdSchema, "params"), getOutletOwner);
 
 router.get("/:vendorId", identifyViewer, validateRequest(vendorIdSchema, "params"), getVendorById);
 
