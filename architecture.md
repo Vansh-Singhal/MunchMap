@@ -41,6 +41,8 @@ flowchart TD
     Rabbit -->|Order events| Gateway
     Gateway --> Redis[(Redis)]
     User -->|Attempt limits| Redis
+    Vendor -->|Public page cache| Redis
+    Menu -->|Public page cache| Redis
     Order -->|Order limits| Redis
     Payment[PaymentService - placeholder]
 ```
@@ -221,7 +223,7 @@ Keep route protection visible in the route module. Place resource-ownership and 
 
 Keep runtime values in environment configuration and existing configuration modules. Do not commit secrets or generated `dist/` and `node_modules/` directories. Preserve exact directory casing in references and build contexts.
 
-Each service owns its dependency manifest, lockfile, compiler configuration, and Dockerfile. Container orchestration belongs in root `docker-compose.yaml`. Do not assume a root npm workspace exists. Redis holds only shared limit counters, as described in "Request protection"; other uses need agreement. RabbitMQ carries order events only, as described in section 5; other uses need agreement.
+Each service owns its dependency manifest, lockfile, compiler configuration, and Dockerfile. Container orchestration belongs in root `docker-compose.yaml`. Do not assume a root npm workspace exists. Redis holds shared limit counters ("Request protection") and copies of public pages ("Caching"); other uses need agreement. RabbitMQ carries order events only, as described in section 5; other uses need agreement.
 
 Gateway, UserService, VendorService, MenuService, and OrderService expose `typecheck` (`tsc --noEmit`), runnable with `npm --prefix <Service> run typecheck` or `pnpm --dir <Service> typecheck`. Dependency installation remains `npm ci` using the existing npm lockfiles. Their local `pnpm-workspace.yaml` files disable automatic dependency replacement before script execution; they do not create a shared root workspace. Add explicit portable exported types when necessary, rather than weakening compiler settings.
 
@@ -235,6 +237,15 @@ All five applications use two-stage Node 22 images, production-only runtime depe
 - Limits use `utils/rateLimiter.ts` with Redis, falling back to each process's memory when Redis is unset or unavailable. An unavailable limiter never blocks a request. Compose Redis stores nothing on disk.
 - `TRUST_PROXY` is the exact number of proxies in front of an application. UserService uses 1 behind the gateway, which passes the visitor address in `X-Forwarded-For`.
 - `graphql/utils/queryLimits.ts` limits depth, root operations, expanded fields, and tokens for HTTP and WebSocket operations. Introspection fields are exempt and disabled in production. One connection holds at most 20 subscriptions.
+
+### Caching: follow STRICTLY
+
+- Only VendorService and MenuService cache, and only finished public responses: single outlets, public outlet lists, public menus, and single listed items. Never cache orders, accounts, payments, owner or admin views, or anything read with a user's identity.
+- Use `utils/publicCache.ts`. `readPublic(scope, page, live, load)` serves or stores a page; `clearPublic(...scopes)` makes every page of a scope unreachable by replacing its random version marker. Save to MongoDB first, then clear. Never delete pages by searching keys.
+- Pages expire after about `CACHE_SECONDS` (60, varied by 20%), which bounds staleness if clearing fails. Raise the `v1` in the key prefix when a cached response changes shape.
+- Requests with `Cache-Control: no-cache` read MongoDB directly. OrderService sends it on every lookup so that prices, availability, and open status are live when an order is placed, and MenuService passes it on to VendorService. The gateway does not forward this header from clients.
+- MenuService checks the outlet through VendorService on every public request, so a deactivated outlet hides cached menus.
+- Services work without Redis. After a Redis error, reads skip the cache for five seconds. Hits, misses, and skipped reads are logged every five minutes.
 
 ### Verification and documentation
 

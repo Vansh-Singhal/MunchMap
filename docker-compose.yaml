@@ -60,9 +60,11 @@ services:
       MONGO_URI: mongodb://admin:admin@mongo-db:27017/vendordb?authSource=admin
       MONGO_DB_NAME: vendordb
       JWT_KEY: ${JWT_KEY:-munchmap-local-development-key}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-munchmap-local}@redis:6379
     
     depends_on:
       - mongo-db
+      - redis
 
   menu:
     build:
@@ -79,9 +81,11 @@ services:
       MONGO_DB_NAME: menudb
       JWT_KEY: ${JWT_KEY:-munchmap-local-development-key}
       VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
+      REDIS_URL: redis://:${REDIS_PASSWORD:-munchmap-local}@redis:6379
     
     depends_on:
       - mongo-db
+      - redis
       - vendor
 
   order:

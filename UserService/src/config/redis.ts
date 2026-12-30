@@ -14,7 +14,7 @@ export const connectRedis = (): void => {
   client = createClient({
     url,
     disableOfflineQueue: true,
-    commandOptions: { timeout: 500, rejectInFlight: true },
+    commandOptions: { timeout: 200, rejectInFlight: true },
     socket: { connectTimeout: 2000, reconnectStrategy: (retries) => Math.min(retries * 200, 10000) },
   });
   client.on("ready", () => {

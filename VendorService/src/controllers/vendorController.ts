@@ -3,9 +3,13 @@ import VendorDB from "../models/Vendor";
 import { CreateVendorBody, UpdateVendorBody, VendorListQuery } from "../types/createVendorBody";
 import { VendorAuthRequest } from "../types/authRequest";
 import { handleError, handleVendorError } from "../utils/handleError";
+import { clearPublic, readPublic } from "../utils/publicCache";
+import { wantsLive } from "../utils/wantsLive";
 
 // Every response excludes the account association. Outlet _id remains public.
 const publicFields = "-user -__v";
+const allOutlets = "outlets";
+const oneOutlet = (vendorId: string): string => `outlet:${vendorId.toLowerCase()}`;
 const visibleOutlets = (req: VendorAuthRequest) => req.viewerRole === "admin" ? {} : { isActive: true };
 
 export const createVendor = async (
@@ -55,9 +59,13 @@ export const getVendorById = async (
   req: VendorAuthRequest<{ vendorId: string }>, res: Response
 ): Promise<Response> => {
   try {
-    const vendor = await VendorDB.findOne({ _id: req.params.vendorId, ...visibleOutlets(req) }).select(publicFields);
-    if (!vendor) return handleError(res, "Vendor not found", 404);
-    return res.status(200).json({ success: true, message: "Vendor retrieved successfully", vendor });
+    const { vendorId } = req.params;
+    const live = req.viewerRole === "admin" || wantsLive(req);
+    const body = await readPublic(oneOutlet(vendorId), "details", live, async () => {
+      const vendor = await VendorDB.findOne({ _id: vendorId, ...visibleOutlets(req) }).select(publicFields);
+      return vendor ? JSON.stringify({ success: true, message: "Vendor retrieved successfully", vendor }) : undefined;
+    });
+    return body ? res.status(200).type("json").send(body) : handleError(res, "Vendor not found", 404);
   } catch (error: unknown) {
     return handleVendorError(res, error);
   }
@@ -67,14 +75,18 @@ export const getAllVendors = async (req: VendorAuthRequest, res: Response): Prom
   try {
     const { offset, limit }: VendorListQuery = res.locals.validatedQuery;
     const filter = visibleOutlets(req);
-    const [vendors, total] = await Promise.all([
-      VendorDB.find(filter).sort({ _id: 1 }).skip(offset).limit(limit).select(publicFields),
-      VendorDB.countDocuments(filter),
-    ]);
-    return res.status(200).json({
-      success: true, message: "Vendors retrieved successfully", vendors,
-      total, offset, limit, count: vendors.length,
+    const live = req.viewerRole === "admin" || wantsLive(req);
+    const body = await readPublic(allOutlets, `${offset}:${limit}`, live, async () => {
+      const [vendors, total] = await Promise.all([
+        VendorDB.find(filter).sort({ _id: 1 }).skip(offset).limit(limit).select(publicFields),
+        VendorDB.countDocuments(filter),
+      ]);
+      return JSON.stringify({
+        success: true, message: "Vendors retrieved successfully", vendors,
+        total, offset, limit, count: vendors.length,
+      });
     });
+    return res.status(200).type("json").send(body);
   } catch (error: unknown) {
     return handleVendorError(res, error);
   }
@@ -91,6 +103,7 @@ export const updateVendor = async (
       { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) return handleError(res, "Owned outlet not found", 404);
+    await clearPublic(allOutlets, oneOutlet(req.params.vendorId));
     return res.status(200).json({ success: true, message: "Vendor updated successfully", vendor });
   } catch (error: unknown) {
     return handleVendorError(res, error);
@@ -108,6 +121,7 @@ const setVendorActivation = async (
       { returnDocument: "after", runValidators: true }
     ).select(publicFields);
     if (!vendor) return handleError(res, "Owned outlet not found", 404);
+    await clearPublic(allOutlets, oneOutlet(req.params.vendorId));
     return res.status(200).json({ success: true, message: `Vendor ${isActive ? "activated" : "deactivated"} successfully`, vendor });
   } catch (error: unknown) {
     return handleVendorError(res, error);
@@ -138,6 +152,7 @@ export const updateVendorStatus = async (
       }
       return handleError(res, "Owned outlet not found", 404);
     }
+    await clearPublic(allOutlets, oneOutlet(req.params.vendorId));
     return res.status(200).json({ success: true, message: `Vendor status updated to ${vendor.isOpen ? "open" : "closed"}`, vendor });
   } catch (error: unknown) {
     return handleVendorError(res, error);
