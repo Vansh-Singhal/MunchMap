@@ -38,6 +38,10 @@ jobs:
           path: ~/.cache/mongodb-binaries
           key: mongodb-7.0.24-${{ runner.os }}
       - run: npm ci
+      # Test files run at the same time and would spoil each other's download.
+      - name: Download MongoDB
+        if: matrix.service != 'Gateway'
+        run: node -e "require('mongodb-memory-server-core/lib/util/MongoBinary').MongoBinary.getPath().then(console.log)"
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
 
