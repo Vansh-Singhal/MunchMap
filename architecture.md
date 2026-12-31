@@ -278,7 +278,7 @@ All seven applications use two-stage Node 22 images, production-only runtime dep
 ### Ended logins: follow STRICTLY
 
 - Deleting an account or changing a password ends every login issued before that moment. UserService stores the time as `loginsValidFrom`, checks it on every request, and is always right. It also writes `login:revoked:<userId>` to Redis for one day, the lifetime of a token.
-- Every other service calls `isLoginRevoked` in its authentication middleware and answers 401. When Redis is unavailable the check passes, so an ended login can keep working in those services until its token expires. New services must include this check.
+- Every other service calls `isLoginRevoked` in its authentication middleware and answers 401. Public pages treat an ended login as an anonymous visitor instead. When Redis is unavailable the check passes, so an ended login can keep working in those services until its token expires. New services must include this check.
 - Tokens carry `at`, their issue time in milliseconds, taken before the password is checked. The password change response sets a new cookie, which keeps the current device logged in.
 - The gateway closes the account's WebSocket connections with code 4499.
 
