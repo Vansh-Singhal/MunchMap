@@ -16,15 +16,19 @@ export interface Order {
   orderDate: string;
   user: string;
   vendor: string;
+  outletName?: string;
   items: OrderItem[];
   totalPrice: number;
   currency: "INR";
   status: OrderStatus;
+  confirmedAt?: string;
+  paymentDueAt?: string;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface CreateOrderInput {
+  idempotencyKey: string;
   vendorId: string;
   items: { menuItemId: string; quantity: number }[];
 }
@@ -40,11 +44,4 @@ export interface OrderListResponse extends BasicResponse {
   offset?: number;
   limit?: number;
   count?: number;
-}
-
-export interface OrderEvent {
-  eventId: string;
-  type: string;
-  orderId: string;
-  vendorId: string;
 }

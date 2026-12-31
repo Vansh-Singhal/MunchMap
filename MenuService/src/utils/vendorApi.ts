@@ -1,14 +1,21 @@
 import { OutletIdentity } from "../types/vendor.types";
 import { getVendorServiceUrl } from "./config";
+import { getRequestId } from "./logger";
 
 export class VendorApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
 // Transport only. Ownership and visibility decisions stay in menu controllers.
-export const fetchOutlet = async (path: string, token?: string): Promise<OutletIdentity> => {
+export const fetchOutlet = async (
+  path: string, { token, live }: { token?: string; live?: boolean }
+): Promise<OutletIdentity> => {
   try {
     const response = await fetch(`${getVendorServiceUrl()}${path}`, {
-      headers: token ? { Cookie: `token=${encodeURIComponent(token)}` } : {},
+      headers: {
+        "X-Request-Id": getRequestId(),
+        ...(token ? { Cookie: `token=${encodeURIComponent(token)}` } : {}),
+        ...(live ? { "Cache-Control": "no-cache" } : {}),
+      },
       signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) {

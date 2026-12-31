@@ -19,6 +19,7 @@ const request = async (path, { method = "GET", body, auth } = {}) => {
   });
   return { status: response.status, headers: response.headers, data: await response.json() };
 };
+const cookieToken = ({ headers }) => headers.get("set-cookie").match(/^token=([^;]+)/)[1];
 const assertPublic = (user) => {
   assert.equal("password" in user, false);
   assert.equal("__v" in user, false);
@@ -57,7 +58,8 @@ test("account and admin flows", async (t) => {
     const login = await request("/auth/login", { method: "POST", body: { email: details.email, password: "demo", role: "student" } });
     assert.equal(login.status, 200);
     assertPublic(login.data.user);
-    studentAuth = login.data.token;
+    assert.equal("token" in login.data, false);
+    studentAuth = cookieToken(login);
     assert.match(login.headers.get("set-cookie"), /HttpOnly/);
     assert.match(login.headers.get("set-cookie"), /Secure/);
     assert.match(login.headers.get("set-cookie"), /SameSite=None/);
@@ -74,14 +76,18 @@ test("account and admin flows", async (t) => {
       assert.equal((await request("/users/me/password", { method: "PUT", auth: studentAuth, body })).status, status);
     }
     assert.equal((await request("/auth/login", { method: "POST", body: { email: details.email, password: "demo", role: "student" } })).status, 401);
-    assert.equal((await request("/auth/login", { method: "POST", body: { email: details.email, password: "new", role: "student" } })).status, 200);
+    assert.equal((await request("/users/me", { auth: studentAuth })).status, 401);
+    const again = await request("/auth/login", { method: "POST", body: { email: details.email, password: "new", role: "student" } });
+    assert.equal(again.status, 200);
+    studentAuth = cookieToken(again);
+    assert.equal((await request("/users/me", { auth: studentAuth })).status, 200);
     const logout = await request("/auth/logout", { auth: studentAuth });
     assert.equal(logout.status, 200);
     assert.match(logout.headers.get("set-cookie"), /token=;/);
   });
 
   await t.test("admin editing, pagination, conflicts and account-state authorization", async () => {
-    adminAuth = (await request("/auth/login", { method: "POST", body: { email: "admin@example.com", password: "demo", role: "admin" } })).data.token;
+    adminAuth = cookieToken(await request("/auth/login", { method: "POST", body: { email: "admin@example.com", password: "demo", role: "admin" } }));
     assert.ok(adminAuth);
     assert.equal((await request("/admin/users", { auth: studentAuth })).status, 403);
     for (const auth of ["tampered", jwt.sign({ id: studentId, role: "student" }, process.env.JWT_KEY, { expiresIn: -1 }), jwt.sign({ id: "bad", role: "admin" }, process.env.JWT_KEY)]) {
@@ -93,7 +99,8 @@ test("account and admin flows", async (t) => {
     listing.data.users.forEach(assertPublic);
     const next = await request("/admin/users?offset=1&limit=1", { auth: adminAuth });
     assert.equal(next.data.users[0]._id, listing.data.users[1]._id);
-    assert.equal((await request("/admin/users?limit=0", { auth: adminAuth })).status, 400);
+    for (const limit of [0, 51]) assert.equal((await request(`/admin/users?limit=${limit}`, { auth: adminAuth })).status, 400);
+    assert.equal((await request("/admin/users?limit=50", { auth: adminAuth })).status, 200);
     for (const method of ["GET", "PUT", "DELETE"]) {
       assert.equal((await request("/admin/users/invalid", { method, auth: adminAuth, ...(method === "PUT" ? { body: { name: "Test" } } : {}) })).status, 400);
       assert.equal((await request(`/admin/users/${new mongoose.Types.ObjectId()}`, { method, auth: adminAuth, ...(method === "PUT" ? { body: { name: "Test" } } : {}) })).status, 404);
@@ -107,7 +114,7 @@ test("account and admin flows", async (t) => {
     assert.equal((await request(`/admin/users/${studentId}`, { method: "PUT", auth: adminAuth, body: { email: "ADMIN@example.com" } })).status, 409);
     assert.equal((await request(`/admin/users/${studentId}`, { method: "PUT", auth: adminAuth, body: { role: "admin" } })).status, 400);
     // A stale signed role must not grant admin access in UserService.
-    const staleAdmin = jwt.sign({ id: studentId, role: "admin" }, process.env.JWT_KEY);
+    const staleAdmin = jwt.sign({ id: studentId, role: "admin", at: Date.now() }, process.env.JWT_KEY);
     assert.equal((await request("/admin/users", { auth: staleAdmin })).status, 403);
     const vendor = await request("/auth/register", { method: "POST", body: { ...details, email: "vendor@example.com", role: "vendor" } });
     assert.equal(vendor.status, 201);

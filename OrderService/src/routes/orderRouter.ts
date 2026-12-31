@@ -9,13 +9,14 @@ import {
   updateOrderStatus,
 } from "../controllers/orderController";
 import { protect, requireRole } from "../middlewares/authMiddleware";
+import { limitOrders } from "../middlewares/orderLimit";
 import { validateRequest } from "../middlewares/validateRequest";
 import { createOrderSchema, orderIdSchema, orderListSchema, orderStatusSchema } from "../types/orderBody";
 
 const router: Router = Router();
 router.use(protect);
 
-router.post("/", requireRole("student"), validateRequest(createOrderSchema), createOrder);
+router.post("/", requireRole("student"), validateRequest(createOrderSchema), limitOrders, createOrder);
 
 router.get("/", requireRole("admin"), validateRequest(orderListSchema, "query"), getAllOrders);
 router.get("/me", requireRole("student"), validateRequest(orderListSchema, "query"), getMyOrders);

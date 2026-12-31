@@ -1,0 +1,73 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  service:
+    name: Test ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [Gateway, UserService, VendorService, MenuService, OrderService, PaymentService, NotificationService]
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ matrix.service }}/package-lock.json
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-7.0.24-${{ runner.os }}
+      - run: npm ci
+      # Test files run at the same time and would spoil each other's download.
+      - name: Download MongoDB
+        if: matrix.service != 'Gateway'
+        run: node -e "require('mongodb-memory-server-core/lib/util/MongoBinary').MongoBinary.getPath().then(console.log)"
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+
+  compose:
+    name: Start everything
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: docker compose up -d --build
+      - name: Ask the gateway for outlets
+        run: |
+          answer=$(curl -sS --retry 30 --retry-all-errors --retry-delay 2 http://localhost:3000/graphql \
+            -H "Content-Type: application/json" -d '{"query":"{ getAllVendors { success total } }"}')
+          echo "$answer"
+          echo "$answer" | grep -q '"success":true'
+      - if: failure()
+        run: docker compose ps -a && docker compose logs --tail 50
+
+  # Require only this check in the branch rules for main.
+  all:
+    name: All tests
+    if: always()
+    needs: [service, compose]
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.service.result }}" = success && test "${{ needs.compose.result }}" = success

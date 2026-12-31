@@ -1,12 +1,27 @@
 import { InputWrapper } from "../../types/user.types";
 import {
   CreateVendorInput, VendorIdInput, VendorUserIdInput, VendorPaginationInput,
-  UpdateVendorInput, UpdateVendorStatusInput, VendorResponse, VendorListResponse,
+  UpdateVendorInput, UpdateVendorStatusInput, OutletDecisionInput, Vendor, VendorResponse, VendorListResponse,
 } from "../../types/vendor.types";
-import { GQLContext } from "../../utils/context";
+import { GQLContext, RequestIdentity } from "../../utils/context";
+import { OutletEvent } from "../../types/event.types";
+import { MenuListResponse, MenuPaginationInput } from "../../types/menu.types";
+import menuAPI from "../loaders/menu.api";
 import vendorAPI from "../loaders/vendor.api";
+import { livePubSub, outletTopic } from "../utils/livePubSub";
+import { countNestedMenu, resetNestedMenus } from "../utils/nestedMenus";
+import { visibleOutletId } from "../utils/visibleOutlet";
 
 export const vendorResolvers = {
+  Vendor: {
+    menuItems: async (
+      { _id }: Vendor, { input }: { input?: MenuPaginationInput }, context: GQLContext
+    ): Promise<MenuListResponse> => {
+      countNestedMenu(context);
+      return menuAPI.getMenuItemsByVendor({ ...input, vendorId: _id }, context);
+    },
+  },
+
   Query: {
     myVendor: async (_: unknown, __: unknown, context: GQLContext): Promise<VendorResponse> => {
       return vendorAPI.getMe(context);
@@ -53,6 +68,22 @@ export const vendorResolvers = {
       _: unknown, { input }: InputWrapper<VendorIdInput>, context: GQLContext
     ): Promise<VendorResponse> => {
       return vendorAPI.deactivateVendor(input.vendorId, context);
+    },
+    decideOutletApproval: async (
+      _: unknown, { input }: InputWrapper<OutletDecisionInput>, context: GQLContext
+    ): Promise<VendorResponse> => {
+      return vendorAPI.decideApproval(input.vendorId, input.approval, context);
+    },
+  },
+
+  Subscription: {
+    outletUpdated: {
+      subscribe: async (_: unknown, { input }: InputWrapper<VendorIdInput>, context: RequestIdentity) =>
+        livePubSub.asyncIterableIterator<OutletEvent>(outletTopic(await visibleOutletId(input.vendorId, context))),
+      resolve: ({ vendorId }: OutletEvent, _: unknown, context: RequestIdentity): Promise<VendorResponse> => {
+        resetNestedMenus(context);
+        return vendorAPI.fetchVendor(vendorId, context);
+      },
     },
   },
 };

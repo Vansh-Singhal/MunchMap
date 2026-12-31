@@ -6,6 +6,7 @@ import { fetchService, ServiceApiError } from "./serviceApi";
 const outletResponse = z.object({
   vendor: z.object({
     _id: z.string().regex(/^[a-fA-F0-9]{24}$/),
+    outletName: z.string().min(1),
     isActive: z.boolean(),
     isOpen: z.boolean(),
   }),

@@ -1,13 +1,14 @@
 import { Response, NextFunction } from "express";
-import jwt from "jsonwebtoken";
 import { Types } from "mongoose";
 import { VendorAuthRequest } from "../types/authRequest";
+import { isLoginRevoked } from "../utils/loginRevocation";
+import { verifyToken } from "../utils/verifyToken";
 
-const authenticate = (
-  req: VendorAuthRequest, res: Response, next: NextFunction, vendorRequired: boolean
-): void => {
+const authenticate = async (
+  req: VendorAuthRequest, res: Response, next: NextFunction, requiredRole?: "vendor" | "admin"
+): Promise<void> => {
   const token: unknown = req.cookies?.token;
-  if (token === undefined && !vendorRequired) {
+  if (token === undefined && !requiredRole) {
     next();
     return;
   }
@@ -21,30 +22,39 @@ const authenticate = (
     return;
   }
   try {
-    const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] });
+    const decoded = verifyToken(token, secret);
     if (typeof decoded === "string" || typeof decoded.id !== "string" ||
         !Types.ObjectId.isValid(decoded.id) ||
         (decoded.role !== "student" && decoded.role !== "vendor" && decoded.role !== "admin")) {
       res.status(401).json({ success: false, message: "Invalid authentication token" });
       return;
     }
-    if (vendorRequired && decoded.role !== "vendor") {
-      res.status(403).json({ success: false, message: "Vendor access required" });
+    if (await isLoginRevoked(decoded)) {
+      // Public pages stay readable for a browser that still holds an ended login.
+      if (!requiredRole) return next();
+      res.status(401).json({ success: false, message: "Log in again" });
+      return;
+    }
+    if (requiredRole && decoded.role !== requiredRole) {
+      const message = `${requiredRole === "vendor" ? "Vendor" : "Admin"} access required`;
+      res.status(403).json({ success: false, message });
       return;
     }
     req.viewerRole = decoded.role;
     if (decoded.role === "vendor") req.vendorUserId = decoded.id;
-    next();
   } catch {
     res.status(401).json({ success: false, message: "Invalid or expired authentication token" });
+    return;
   }
+  next();
 };
 
-export const requireVendor = (req: VendorAuthRequest, res: Response, next: NextFunction): void => {
-  authenticate(req, res, next, true);
-};
+export const requireVendor = (req: VendorAuthRequest, res: Response, next: NextFunction): Promise<void> =>
+  authenticate(req, res, next, "vendor");
+
+export const requireAdmin = (req: VendorAuthRequest, res: Response, next: NextFunction): Promise<void> =>
+  authenticate(req, res, next, "admin");
 
 // Anonymous browsing remains available; admin visibility requires a verified JWT.
-export const identifyViewer = (req: VendorAuthRequest, res: Response, next: NextFunction): void => {
-  authenticate(req, res, next, false);
-};
+export const identifyViewer = (req: VendorAuthRequest, res: Response, next: NextFunction): Promise<void> =>
+  authenticate(req, res, next);

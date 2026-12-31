@@ -1,3 +1,5 @@
+import { getRequestId } from "./logger";
+
 export class ServiceApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
@@ -5,7 +7,11 @@ export class ServiceApiError extends Error {
 export const fetchService = async (url: string, resource: string, token?: string): Promise<object> => {
   try {
     const response = await fetch(url, {
-      headers: token ? { Cookie: `token=${encodeURIComponent(token)}` } : {},
+      headers: {
+        "X-Request-Id": getRequestId(),
+        "Cache-Control": "no-cache",
+        ...(token ? { Cookie: `token=${encodeURIComponent(token)}` } : {}),
+      },
       signal: AbortSignal.timeout(5000),
     });
     if (response.status === 404) throw new ServiceApiError(404, `${resource} not found`);

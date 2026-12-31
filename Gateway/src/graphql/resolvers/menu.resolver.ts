@@ -1,10 +1,19 @@
-import { GQLContext } from "../../utils/context";
+import { GQLContext, RequestIdentity } from "../../utils/context";
 import { InputWrapper } from "../../types/user.types";
-import { CreateMenuInput, MenuIdInput, VendorMenuInput, MenuPaginationInput,
-  UpdateMenuInput, MenuListingInput, MenuAvailabilityInput } from "../../types/menu.types";
+import { CreateMenuInput, MenuIdInput, MenuItem, VendorMenuInput, MenuPaginationInput,
+  UpdateMenuInput, MenuListingInput, MenuAvailabilityInput, MenuUpdateResponse } from "../../types/menu.types";
+import { MenuEvent } from "../../types/event.types";
+import { VendorIdInput } from "../../types/vendor.types";
 import menuAPI from "../loaders/menu.api";
+import { livePubSub, menuTopic } from "../utils/livePubSub";
+import { loadOutlet } from "../utils/outletLoader";
+import { resetNestedMenus } from "../utils/nestedMenus";
+import { visibleOutletId } from "../utils/visibleOutlet";
 
 export const menuResolvers = {
+  MenuItem: {
+    outlet: ({ vendor }: MenuItem, _: unknown, ctx: GQLContext) => loadOutlet(vendor, ctx),
+  },
   Query: {
     getMenuItemsByVendor: (_: unknown, { input }: InputWrapper<VendorMenuInput>, ctx: GQLContext) =>
       menuAPI.getMenuItemsByVendor(input, ctx),
@@ -24,5 +33,15 @@ export const menuResolvers = {
       menuAPI.updateMenuListing(input, ctx),
     updateMenuAvailability: (_: unknown, { input }: InputWrapper<MenuAvailabilityInput>, ctx: GQLContext) =>
       menuAPI.updateMenuAvailability(input, ctx),
+  },
+  Subscription: {
+    menuUpdated: {
+      subscribe: async (_: unknown, { input }: InputWrapper<VendorIdInput>, ctx: RequestIdentity) =>
+        livePubSub.asyncIterableIterator<MenuEvent>(menuTopic(await visibleOutletId(input.vendorId, ctx))),
+      resolve: async ({ menuItemId }: MenuEvent, _: unknown, ctx: RequestIdentity): Promise<MenuUpdateResponse> => {
+        resetNestedMenus(ctx);
+        return { ...await menuAPI.getMenuItemById(menuItemId, ctx), menuItemId };
+      },
+    },
   },
 };

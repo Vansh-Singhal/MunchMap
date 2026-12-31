@@ -1,5 +1,6 @@
 import { Response } from "express";
 import mongoose from "mongoose";
+import { errorName, logger } from "./logger";
 
 export const handleError = (
   res: Response,
@@ -20,6 +21,6 @@ export const handleVendorError = (res: Response, error: unknown): Response => {
       error instanceof mongoose.Error.CastError) {
     return handleError(res, "Invalid outlet data", 400);
   }
-  console.error("Vendor operation failed", error instanceof Error ? error.name : "Unknown error");
+  logger.error({ reason: errorName(error) }, "Vendor operation failed");
   return handleError(res, "Internal server error", 500);
 };

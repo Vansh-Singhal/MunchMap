@@ -6,9 +6,18 @@ import {
   UserResponse,
 } from "../../types/user.types";
 import { GQLContext } from "../../utils/context";
+import { Vendor } from "../../types/vendor.types";
 import userAPI from "../loaders/user.api";
+import vendorAPI from "../loaders/vendor.api";
 
 export const userResolvers = {
+  UserResponse: {
+    outlet: async ({ user }: UserResponse, _: unknown, context: GQLContext): Promise<Vendor | undefined> => {
+      if (user?.role !== "vendor") return undefined;
+      return (await vendorAPI.fetchVendorByUserId(user._id, context)).vendor;
+    },
+  },
+
   Query: {
     currentUser: async (
       _: unknown,

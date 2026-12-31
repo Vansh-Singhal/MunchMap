@@ -2,6 +2,7 @@ export default `#graphql
   type MenuItem {
     _id: ID!
     vendor: ID!
+    outlet: Vendor
     name: String!
     description: String
     category: String
@@ -27,6 +28,13 @@ export default `#graphql
     offset: Int
     limit: Int
     count: Int
+    errors: [ValidationError!]
+  }
+  type MenuUpdateResponse {
+    success: Boolean!
+    message: String!
+    menuItemId: ID!
+    menu: MenuItem
     errors: [ValidationError!]
   }
   input CreateMenuInput {
@@ -61,5 +69,8 @@ export default `#graphql
     updateMenuItem(input: UpdateMenuInput!): MenuResponse!
     updateMenuListing(input: MenuListingInput!): MenuResponse!
     updateMenuAvailability(input: MenuAvailabilityInput!): MenuResponse!
+  }
+  extend type Subscription {
+    menuUpdated(input: VendorIdInput!): MenuUpdateResponse!
   }
 `;

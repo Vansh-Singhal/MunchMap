@@ -187,7 +187,7 @@ test("menu ownership, pricing, listing and anonymous browsing", async (t) => {
     assert.equal((await request("/me", { auth: token() })).data.total, 13);
     assert.equal((await request("/vendor/" + otherOutletId)).data.total, 0); // free item remains unlisted
     assert.equal((await request("/vendor/" + outletId + "?offset=100")).data.count, 0);
-    for (const query of ["limit=0", "offset=-1", "limit=1.5", "limit=2&limit=3", "offset=9007199254740992", "other=1"]) {
+    for (const query of ["limit=0", "limit=51", "offset=-1", "limit=1.5", "limit=2&limit=3", "offset=9007199254740992", "other=1"]) {
       assert.equal((await request("/vendor/" + outletId + "?" + query)).status, 400);
       assert.equal((await request("/me?" + query, { auth: token() })).status, 400);
     }

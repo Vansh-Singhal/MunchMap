@@ -26,9 +26,7 @@ export interface UserResponse extends BasicResponse {
   user?: User;
 }
 
-export interface AuthResponse extends UserResponse {
-  token?: string;
-}
+export type AuthResponse = UserResponse;
 
 // Input: update /me
 export interface UpdateUserInput {

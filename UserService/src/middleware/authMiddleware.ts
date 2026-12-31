@@ -1,9 +1,9 @@
-import jwt from "jsonwebtoken";
 import { Response, NextFunction } from "express";
 import { Types } from "mongoose";
 import UserDB from "../models/User";
 import { AuthRequest } from "../types/authRequest";
 import { handleError, handleUserError } from "../utils/handleError";
+import { verifyToken } from "../utils/verifyToken";
 
 export const protect = async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
   const token: unknown = req.cookies?.token;
@@ -16,9 +16,9 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
     handleError(res, "Authentication unavailable", 503);
     return;
   }
-  let id: string;
+  let id: string, issuedAt: number;
   try {
-    const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] });
+    const decoded = verifyToken(token, secret);
     if (typeof decoded === "string" || typeof decoded.id !== "string" ||
         !Types.ObjectId.isValid(decoded.id) ||
         (decoded.role !== "student" && decoded.role !== "vendor" && decoded.role !== "admin")) {
@@ -26,14 +26,19 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
       return;
     }
     id = decoded.id;
+    issuedAt = typeof decoded.at === "number" ? decoded.at : (decoded.iat ?? 0) * 1000;
   } catch {
     handleError(res, "Invalid or expired authentication token", 401);
     return;
   }
   try {
-    const user = await UserDB.findById(id).select("role");
+    const user = await UserDB.findById(id).select("role +loginsValidFrom");
     if (!user) {
       handleError(res, "Account no longer exists", 401);
+      return;
+    }
+    if (user.loginsValidFrom && issuedAt < user.loginsValidFrom.getTime()) {
+      handleError(res, "Log in again", 401);
       return;
     }
     req.id = user._id.toString();

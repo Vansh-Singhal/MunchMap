@@ -15,10 +15,14 @@ export default `#graphql
     orderDate: String!
     user: ID!
     vendor: ID!
+    outletName: String
+    outlet: Vendor
     items: [OrderItem!]!
     totalPrice: Float!
     currency: String!
     status: OrderStatus!
+    confirmedAt: String
+    paymentDueAt: String
     createdAt: String!
     updatedAt: String!
   }
@@ -39,7 +43,7 @@ export default `#graphql
     errors: [ValidationError!]
   }
   input OrderItemInput { menuItemId: ID!, quantity: Int! }
-  input CreateOrderInput { vendorId: ID!, items: [OrderItemInput!]! }
+  input CreateOrderInput { idempotencyKey: ID!, vendorId: ID!, items: [OrderItemInput!]! }
   input OrderIdInput { orderId: ID! }
   input OrderPaginationInput { offset: Int = 0, limit: Int = 10 }
   input UpdateOrderStatusInput { orderId: ID!, status: OrderStatusUpdate! }

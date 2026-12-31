@@ -111,6 +111,8 @@ test("Vendor outlet access and persistence", async (t) => {
       assert.equal((await request(`/${outletId}/activate`, { method: "PATCH", auth })).status, status);
       assert.equal((await request(`/${outletId}/deactivate`, { method: "PATCH", auth })).status, status);
     }
+    assert.equal((await request(`/${outletId}/activate`, { method: "PATCH", auth: token() })).status, 409);
+    await request(`/${outletId}/approval`, { method: "PATCH", body: { approval: "approved" }, auth: token(otherId, "admin") });
     const activated = await request(`/${outletId}/activate`, { method: "PATCH", auth: token() });
     assert.equal(activated.status, 200);
     assert.equal(activated.data.vendor.isActive, true);
@@ -180,7 +182,7 @@ test("Vendor outlet access and persistence", async (t) => {
     const beyond = await request("/?offset=100&limit=10");
     assert.equal(beyond.data.count, 0);
     assert.equal(beyond.data.total, 13);
-    for (const query of ["offset=-1", "offset=1.5", "limit=0", "limit=no", "limit=2&limit=3", "limit=9007199254740992"]) {
+    for (const query of ["offset=-1", "offset=1.5", "limit=0", "limit=51", "limit=no", "limit=2&limit=3", "limit=9007199254740992"]) {
       assert.equal((await request(`/?${query}`)).status, 400);
     }
   });
@@ -210,11 +212,9 @@ test("Vendor outlet access and persistence", async (t) => {
     assert.equal(stored.isOpen, false);
   });
 
-  await t.test("wildcard CORS is retained for the gateway-only development setup", async () => {
-    const allowed = await request("/", { origin: "https://students.example.test" });
-    assert.equal(allowed.headers.get("access-control-allow-origin"), "*");
-    assert.equal(allowed.headers.get("access-control-allow-credentials"), "true");
-    assert.equal((await request("/", { origin: "https://other.example.test" })).headers.get("access-control-allow-origin"), "*");
+  await t.test("browsers cannot use the service directly", async () => {
+    const response = await request("/", { origin: "https://students.example.test" });
+    assert.equal(response.headers.get("access-control-allow-origin"), null);
   });
 
   await t.test("configuration honors explicit Mongo URI and defaults the database to vendordb", () => {

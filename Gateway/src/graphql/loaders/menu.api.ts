@@ -1,5 +1,5 @@
 import axios from "axios";
-import { GQLContext } from "../../utils/context";
+import { GQLContext, RequestIdentity } from "../../utils/context";
 import { CreateMenuInput, UpdateMenuInput, VendorMenuInput, MenuPaginationInput,
   MenuResponse, MenuListResponse, MenuListingInput, MenuAvailabilityInput } from "../../types/menu.types";
 import { buildCookieHeader } from "../utils/buildCookieHeader";
@@ -10,13 +10,13 @@ const menuServiceUrl = (): string => {
   if (!url) throw new Error("MENU_SERVICE_URL is required");
   return url.replace(/\/$/, "");
 };
-const requestOptions = (ctx: GQLContext) => ({
+const requestOptions = (ctx: RequestIdentity) => ({
   headers: { Cookie: buildCookieHeader(ctx.cookies) }, withCredentials: true, timeout: 5000,
 });
 const pagination = (input: MenuPaginationInput | undefined) => ({
   offset: input?.offset ?? 0, limit: input?.limit ?? 10,
 });
-const getItem = async (path: string, ctx: GQLContext): Promise<MenuResponse> => {
+const getItem = async (path: string, ctx: RequestIdentity): Promise<MenuResponse> => {
   try { return (await axios.get<MenuResponse>(`${menuServiceUrl()}${path}`, requestOptions(ctx))).data; }
   catch (error: unknown) { return handleError(error); }
 };
@@ -38,7 +38,7 @@ export default {
   },
   getMenuItemsByVendor: (input: VendorMenuInput, ctx: GQLContext): Promise<MenuListResponse> =>
     getList(`/vendor/${encodeURIComponent(input.vendorId)}`, input, ctx),
-  getMenuItemById: (menuId: string, ctx: GQLContext): Promise<MenuResponse> =>
+  getMenuItemById: (menuId: string, ctx: RequestIdentity): Promise<MenuResponse> =>
     getItem(`/${encodeURIComponent(menuId)}`, ctx),
   myMenuItems: (input: MenuPaginationInput | undefined, ctx: GQLContext): Promise<MenuListResponse> =>
     getList("/me", input, ctx),

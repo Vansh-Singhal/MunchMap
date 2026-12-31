@@ -2,6 +2,7 @@ const { test, before, after, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const { once } = require("node:events");
+const { randomUUID } = require("node:crypto");
 const mongoose = require("mongoose");
 const jwt = require("jsonwebtoken");
 const { MongoMemoryServer } = require("mongodb-memory-server-core");
@@ -10,6 +11,7 @@ const Order = require("../dist/models/Order").default;
 const { indiaDate } = require("../dist/utils/orderDate");
 
 process.env.JWT_KEY = "order-integration-test-key";
+process.env.ORDER_LIMIT_PER_MINUTE = "1000";
 const id = () => new mongoose.Types.ObjectId().toString();
 const studentId = id(), otherStudentId = id(), adminId = id();
 const ownerId = id(), otherOwnerId = id();
@@ -22,9 +24,9 @@ const owner = token(ownerId, "vendor"), otherOwner = token(otherOwnerId, "vendor
 const admin = token(adminId, "admin");
 
 const outlets = [
-  { _id: outletId, user: ownerId, isActive: true, isOpen: true },
-  { _id: otherOutletId, user: otherOwnerId, isActive: true, isOpen: true },
-  { _id: closedOutletId, user: id(), isActive: true, isOpen: false },
+  { _id: outletId, outletName: "Campus Cafe", user: ownerId, isActive: true, isOpen: true },
+  { _id: otherOutletId, outletName: "Juice Bar", user: otherOwnerId, isActive: true, isOpen: true },
+  { _id: closedOutletId, outletName: "Closed Cafe", user: id(), isActive: true, isOpen: false },
 ];
 const menu = [
   { _id: sandwichId, vendor: outletId, name: "Sandwich", price: 49.99, currency: "INR", isAvailable: true },
@@ -33,7 +35,7 @@ const menu = [
   { _id: otherItemId, vendor: otherOutletId, name: "Juice", price: 30, currency: "INR", isAvailable: true },
 ];
 
-let mongo, server, upstream, baseUrl, upstreamMode, leakedCookie;
+let mongo, server, upstream, baseUrl, upstreamMode, leakedCookie, cachedLookup;
 const request = async (path, { method = "GET", body, auth } = {}) => {
   const response = await fetch(baseUrl + path, {
     method,
@@ -44,9 +46,14 @@ const request = async (path, { method = "GET", body, auth } = {}) => {
   return { status: response.status, data: await response.json() };
 };
 const place = (auth = student, body = { vendorId: outletId, items: [{ menuItemId: sandwichId, quantity: 1 }] }) =>
-  request("/", { method: "POST", body, auth });
+  request("/", { method: "POST", body: { idempotencyKey: randomUUID(), ...body }, auth });
 const setStatus = (orderId, status, auth = owner) =>
   request("/" + orderId + "/status", { method: "PATCH", body: { status }, auth });
+const { handleEvent } = require("../dist/controllers/eventController");
+const pay = async (order) => {
+  await handleEvent({ type: "payment.succeeded", orderId: order._id, amountPaise: Math.round(order.totalPrice * 100) });
+  return order;
+};
 const cancel = (orderId, auth = student) => request("/" + orderId + "/cancel", { method: "PATCH", auth });
 
 before(async () => {
@@ -58,6 +65,7 @@ before(async () => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(data));
     };
+    if (req.headers["cache-control"] !== "no-cache") cachedLookup = req.url;
     if (upstreamMode === "failure") return send(500, { message: "private upstream failure" });
     if (upstreamMode === "invalid") return send(200, { success: true, vendor: {}, menu: {} });
     if (req.url === "/api/vendor/me") {
@@ -119,6 +127,7 @@ test("orders use menu prices, reject client prices and hide internal fields", as
   assert.equal(order.status, "pending");
   assert.equal(order.user, studentId);
   assert.equal(order.vendor, outletId);
+  assert.equal(order.outletName, "Campus Cafe");
   assert.deepEqual(order.items, [
     { menuItemId: sandwichId, name: "Sandwich", quantity: 2, price: 49.99 },
     { menuItemId: teaId, name: "Tea", quantity: 3, price: 0.29 },
@@ -156,6 +165,7 @@ test("orders need an open outlet with available items of its own", async () => {
   }
   assert.equal(await Order.countDocuments(), 0);
   assert.equal(leakedCookie, undefined);
+  assert.equal(cachedLookup, undefined);
 });
 
 test("simultaneous orders get unique order numbers and per-outlet daily numbers", async () => {
@@ -178,8 +188,8 @@ test("simultaneous orders get unique order numbers and per-outlet daily numbers"
 });
 
 test("orders are visible only to their student, outlet and admins", async () => {
-  const mine = (await place()).data.order;
-  const theirs = (await place(otherStudent, { vendorId: otherOutletId, items: [{ menuItemId: otherItemId, quantity: 1 }] })).data.order;
+  const mine = await pay((await place()).data.order);
+  const theirs = await pay((await place(otherStudent, { vendorId: otherOutletId, items: [{ menuItemId: otherItemId, quantity: 1 }] })).data.order);
   for (const [auth, status] of [[student, 200], [owner, 200], [admin, 200], [otherStudent, 404], [otherOwner, 404],
     [token(id(), "vendor"), 404]]) {
     assert.equal((await request("/" + mine._id, { auth })).status, status);
@@ -192,13 +202,15 @@ test("orders are visible only to their student, outlet and admins", async () => 
 
   const page = (await request("/?offset=1&limit=1", { auth: admin })).data;
   assert.deepEqual([page.total, page.offset, page.limit, page.count, page.orders[0]._id], [2, 1, 1, 1, mine._id]);
-  for (const query of ["limit=0", "offset=-1", "limit=1.5", "other=1"]) {
+  for (const query of ["limit=0", "limit=51", "offset=-1", "limit=1.5", "other=1"]) {
     assert.equal((await request("/me?" + query, { auth: student })).status, 400);
   }
 });
 
 test("only the owning outlet moves orders through allowed statuses", async () => {
   const { _id } = (await place()).data.order;
+  for (const status of ["accepted", "cancelled"]) assert.equal((await setStatus(_id, status)).status, 404);
+  await pay((await request("/" + _id, { auth: student })).data.order);
   assert.equal((await setStatus(_id, "accepted", otherOwner)).status, 404);
   assert.equal((await setStatus(_id, "completed")).status, 409);
   for (const status of ["pending", "confirmed", "unknown"]) assert.equal((await setStatus(_id, status)).status, 400);
@@ -211,10 +223,10 @@ test("only the owning outlet moves orders through allowed statuses", async () =>
 });
 
 test("students cancel only before acceptance", async () => {
-  const pending = (await place()).data.order._id, accepted = (await place()).data.order._id;
+  const pending = (await place()).data.order._id, accepted = (await pay((await place()).data.order))._id;
   assert.equal((await cancel(pending, otherStudent)).status, 404);
   assert.equal((await cancel(pending)).data.order.status, "cancelled");
-  assert.equal((await setStatus(pending, "accepted")).status, 409);
+  assert.equal((await setStatus(pending, "accepted")).status, 404);
   await setStatus(accepted, "accepted");
   assert.equal((await cancel(accepted)).status, 409);
   assert.equal((await setStatus(accepted, "cancelled")).status, 200);
@@ -222,9 +234,71 @@ test("students cancel only before acceptance", async () => {
 
 test("simultaneous accept and cancel leave exactly one winner", async () => {
   for (let round = 0; round < 10; round += 1) {
-    const { _id } = (await place()).data.order;
+    const { _id } = await pay((await place()).data.order);
     const [accepted, cancelled] = await Promise.all([setStatus(_id, "accepted"), cancel(_id)]);
     assert.deepEqual([accepted.status, cancelled.status].sort(), [200, 409]);
     assert.equal((await Order.findById(_id)).status, accepted.status === 200 ? "accepted" : "cancelled");
   }
+});
+
+test("repeated checkouts return the original order and create nothing new", async () => {
+  const body = { idempotencyKey: randomUUID(), vendorId: outletId, items: [
+    { menuItemId: sandwichId, quantity: 1 }, { menuItemId: teaId, quantity: 2 }] };
+  const results = await Promise.all(Array.from({ length: 20 }, () => place(student, body)));
+  assert.deepEqual([...new Set(results.map((result) => result.status))].sort(), [200, 201]);
+  assert.equal(results.filter((result) => result.status === 201).length, 1);
+  assert.equal(new Set(results.map((result) => result.data.order._id)).size, 1);
+  assert.equal("idempotencyKey" in results[0].data.order, false);
+  assert.equal((await Order.findOne().select("+pendingEvents")).pendingEvents.length, 1);
+
+  upstreamMode = "failure";
+  const retry = { ...body, idempotencyKey: body.idempotencyKey.toUpperCase(), items: [...body.items].reverse() };
+  assert.equal((await place(student, retry)).status, 200);
+  upstreamMode = undefined;
+  assert.equal((await place(student, { ...body, items: body.items.slice(1) })).status, 409);
+  assert.equal(await Order.countDocuments(), 1);
+
+  assert.equal((await place(otherStudent, body)).status, 201);
+  for (const idempotencyKey of [undefined, "", "not-a-uuid", 5]) {
+    assert.equal((await place(student, { ...body, idempotencyKey })).status, 400);
+  }
+});
+
+test("a checkout refused by the outlet can be retried with the same key", async () => {
+  const body = { idempotencyKey: randomUUID(), vendorId: closedOutletId, items: [{ menuItemId: sandwichId, quantity: 1 }] };
+  assert.equal((await place(student, body)).status, 409);
+  assert.equal((await place(student, { ...body, vendorId: outletId })).status, 201);
+});
+
+test("orders without a key from before this rule do not conflict", async () => {
+  const first = (await place()).data.order._id, second = (await place()).data.order._id;
+  await Order.collection.updateMany({}, { $unset: { idempotencyKey: "" } });
+  assert.equal(await Order.countDocuments({ _id: { $in: [first, second] }, idempotencyKey: { $exists: false } }), 2);
+});
+
+test("outlets see an order only once it is paid", async () => {
+  const { order } = (await place()).data;
+  assert.ok(new Date(order.paymentDueAt) > new Date());
+  assert.equal((await request("/" + order._id, { auth: owner })).status, 404);
+  assert.equal((await request("/outlet", { auth: owner })).data.total, 0);
+  await pay(order);
+  const paid = (await request("/" + order._id, { auth: owner })).data.order;
+  assert.equal(paid.status, "confirmed");
+  assert.equal("paymentDueAt" in paid, false);
+  assert.equal((await request("/outlet", { auth: owner })).data.total, 1);
+  await cancel(order._id);
+  assert.equal((await request("/outlet", { auth: owner })).data.orders[0].status, "cancelled");
+  const unpaid = (await place()).data.order;
+  await cancel(unpaid._id);
+  assert.equal((await request("/outlet", { auth: owner })).data.total, 1);
+});
+
+test("free orders need no payment and very small ones are refused", async () => {
+  const tea = menu.find(({ _id }) => _id === teaId);
+  assert.equal((await place(student, { vendorId: outletId, items: [{ menuItemId: teaId, quantity: 1 }] })).status, 400);
+  tea.price = 0;
+  const { data } = await place(student, { vendorId: outletId, items: [{ menuItemId: teaId, quantity: 1 }] });
+  tea.price = 0.29;
+  assert.equal(data.order.status, "confirmed");
+  assert.equal((await setStatus(data.order._id, "accepted")).status, 200);
 });

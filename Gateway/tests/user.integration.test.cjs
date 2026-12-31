@@ -52,7 +52,7 @@ test("account GraphQL contracts, cookies, pagination and errors", async () => {
   const basic = { success: true, message: "OK" };
   const operations = [
     { name: "registerUser", kind: "mutation", type: "RegisterUserInput!", input: details, method: "POST", path: "/api/auth/register", body: details },
-    { name: "loginUser", kind: "mutation", type: "LoginUserInput!", input: login, method: "POST", path: "/api/auth/login", body: login, cookies: ["token=logged-in; HttpOnly; Secure; SameSite=None"], response: { ...basic, user, token: "logged-in" } },
+    { name: "loginUser", kind: "mutation", type: "LoginUserInput!", input: login, method: "POST", path: "/api/auth/login", body: login, cookies: ["token=logged-in; HttpOnly; Secure; SameSite=None"], response: { ...basic, user } },
     { name: "currentUser", kind: "query", method: "GET", path: "/api/users/me" },
     { name: "updateCurrentUser", kind: "mutation", type: "UpdateUserInput!", input: { contact: "000123" }, method: "PUT", path: "/api/users/me", body: { contact: "000123" } },
     { name: "updatePassword", kind: "mutation", type: "UpdatePasswordInput!", input: { currentPassword: "demo", newPassword: "new" }, method: "PUT", path: "/api/users/me/password", body: { currentPassword: "demo", newPassword: "new" }, response: basic },
@@ -67,11 +67,10 @@ test("account GraphQL contracts, cookies, pagination and errors", async () => {
     headers.clear();
     const signature = operation.type ? `($input: ${operation.type})` : "";
     const args = operation.type ? "(input: $input)" : "";
-    const fields = operation.response === basic ? "success message" : "success message user { _id contact email }" + (operation.name === "loginUser" ? " token" : "");
+    const fields = operation.response === basic ? "success message" : "success message user { _id contact email }";
     const data = await execute(`${operation.kind}${signature} { ${operation.name}${args} { ${fields} } }`, operation.type ? { input: operation.input } : {});
     assert.equal(data[operation.name].success, true);
     if (data[operation.name].user) assert.equal(data[operation.name].user.contact, "000123");
-    if (operation.name === "loginUser") assert.equal(data.loginUser.token, "logged-in");
     if (operation.cookies) assert.deepEqual(headers.get("Set-Cookie"), operation.cookies);
   }
   for (const [input, offset, limit] of [[undefined, 0, 10], [{ offset: 1, limit: 2 }, 1, 2]]) {

@@ -1,15 +1,23 @@
 import { GraphQLError } from "graphql";
 import { GQLContext, RequestIdentity } from "../../utils/context";
 import { InputWrapper } from "../../types/user.types";
-import { CreateOrderInput, OrderEvent, OrderIdInput, OrderPaginationInput, UpdateOrderStatusInput } from "../../types/order.types";
+import { CreateOrderInput, Order, OrderIdInput, OrderPaginationInput, UpdateOrderStatusInput } from "../../types/order.types";
+import { OrderEvent } from "../../types/event.types";
 import orderAPI from "../loaders/order.api";
 import vendorAPI from "../loaders/vendor.api";
-import { orderPubSub, orderTopic, outletTopic } from "../utils/orderPubSub";
+import { resetNestedMenus } from "../utils/nestedMenus";
+import { loadOutlet } from "../utils/outletLoader";
+import { livePubSub, orderTopic, outletOrdersTopic } from "../utils/livePubSub";
 
-const currentOrder = (event: OrderEvent, _: unknown, ctx: RequestIdentity) =>
-  orderAPI.getOrderById(event.orderId, ctx);
+const currentOrder = (event: OrderEvent, _: unknown, ctx: RequestIdentity) => {
+  resetNestedMenus(ctx);
+  return orderAPI.getOrderById(event.orderId, ctx);
+};
 
 export const orderResolvers = {
+  Order: {
+    outlet: ({ vendor }: Order, _: unknown, ctx: RequestIdentity) => loadOutlet(vendor, ctx),
+  },
   Query: {
     getOrderById: (_: unknown, { input }: InputWrapper<OrderIdInput>, ctx: GQLContext) =>
       orderAPI.getOrderById(input.orderId, ctx),
@@ -33,7 +41,7 @@ export const orderResolvers = {
       subscribe: async (_: unknown, { input }: InputWrapper<OrderIdInput>, ctx: RequestIdentity) => {
         const { order, message } = await orderAPI.getOrderById(input.orderId, ctx);
         if (!order) throw new GraphQLError(message);
-        return orderPubSub.asyncIterableIterator<OrderEvent>(orderTopic(order._id));
+        return livePubSub.asyncIterableIterator<OrderEvent>(orderTopic(order._id));
       },
       resolve: currentOrder,
     },
@@ -41,7 +49,7 @@ export const orderResolvers = {
       subscribe: async (_: unknown, __: unknown, ctx: RequestIdentity) => {
         const { vendor, message } = await vendorAPI.getMe(ctx);
         if (!vendor) throw new GraphQLError(message);
-        return orderPubSub.asyncIterableIterator<OrderEvent>(outletTopic(vendor._id));
+        return livePubSub.asyncIterableIterator<OrderEvent>(outletOrdersTopic(vendor._id));
       },
       resolve: currentOrder,
     },
