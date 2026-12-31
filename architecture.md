@@ -514,7 +514,7 @@ Work that the user waits for happens over HTTP. RabbitMQ only announces changes 
 
 **Services that must not miss events** use `config/eventQueue.ts`, which reads one durable quorum queue per service (`<service>.events`) and confirms a message only after it was handled. A failed message waits ten seconds in `<service>.events.retry` and is tried again for about an hour. Malformed messages, and those that never succeed, move to `<service>.events.failed`; nothing reads that queue, and the `EventsSetAside` alert reports it. After fixing the cause, move the messages back with the RabbitMQ shovel or management tools; handling them again is safe.
 
-- `user.deleted` for a vendor closes the outlet permanently and publishes `outlet.removed`. OrderService then cancels its pending, confirmed, and accepted orders.
+- `user.deleted` closes the outlet of that account, whatever its role by then, permanently and publishes `outlet.removed`. OrderService then cancels its pending, confirmed, and accepted orders.
 - `user.deleted` for a student cancels the orders the student could still have cancelled (pending and confirmed). Accepted orders stay with the vendor. NotificationService deletes the account's notifications.
 
 **Live updates**
