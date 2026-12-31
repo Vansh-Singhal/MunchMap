@@ -77,7 +77,7 @@ export const getAllVendors = async (req: VendorAuthRequest, res: Response): Prom
   try {
     const { offset, limit, approval }: VendorListQuery = res.locals.validatedQuery;
     if (approval && req.viewerRole !== "admin") return handleError(res, "Admin access required", 403);
-    const filter = { ...visibleOutlets(req), ...(approval ? { approval } : {}) };
+    const filter = { ...visibleOutlets(req), ...(approval ? { approval, ownerDeleted: { $ne: true } } : {}) };
     const live = req.viewerRole === "admin" || wantsLive(req);
     const body = await readPublic(allOutlets, `${offset}:${limit}`, live, async () => {
       const [vendors, total] = await Promise.all([

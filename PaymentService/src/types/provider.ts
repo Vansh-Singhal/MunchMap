@@ -13,5 +13,5 @@ export interface PaymentProvider {
 }
 
 export class ProviderError extends Error {
-  constructor(message: string, public readonly permanent = false) { super(message); }
+  constructor(message: string, public readonly refused = false) { super(message); }
 }

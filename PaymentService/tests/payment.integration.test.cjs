@@ -191,12 +191,35 @@ test("refunds are retried with the same key and flagged when impossible", async 
   assert.deepEqual([keys.length, new Set(keys).size, (await saved(orderId)).status], [2, 1, "refunded"]);
   await markRefundFailed((await saved(orderId)).captures[0].providerPaymentId);
   assert.equal((await saved(orderId)).status, "refund_failed");
+});
 
-  const refused = newOrder();
-  await start(refused);
-  await pay(refused);
-  getProvider().refund = async () => { throw new ProviderError("refused", true); };
-  await cancelled(refused);
+test("a refused refund is tried again, and flagged only after the last attempt", async () => {
+  const orderId = newOrder();
+  await start(orderId);
+  await pay(orderId);
+  getProvider().refund = async () => { throw new ProviderError("low balance", true); };
+  await cancelled(orderId);
   await settle();
-  assert.equal((await saved(refused)).status, "refund_failed");
+  assert.equal((await saved(orderId)).refunds[0].status, "pending");
+  await Payment.updateOne({ order: orderId }, { $set: { "refunds.0.nextAttemptAt": new Date(0), "refunds.0.attempts": 23 } });
+  await settle();
+  assert.equal((await saved(orderId)).status, "refund_failed");
+});
+
+test("admins find an order whose second payment could not be returned", async () => {
+  const orderId = newOrder();
+  await start(orderId);
+  await pay(orderId);
+  const { providerOrderId } = await saved(orderId);
+  const extra = await paySandboxOrder(providerOrderId, 10085);
+  await deliver(captured(providerOrderId, extra.providerPaymentId));
+  await settle();
+  await markRefundFailed(extra.providerPaymentId);
+  const { data } = await request("/?status=refund_failed", { auth: token(id(), "admin") });
+  assert.deepEqual([data.total, data.payments[0].order, data.payments[0].status], [1, orderId, "succeeded"]);
+});
+
+test("a free order is reported as already confirmed", async () => {
+  const { status, data } = await start(newOrder({ status: "confirmed", totalPrice: 0 }));
+  assert.deepEqual([status, data.message], [409, "Order is already confirmed"]);
 });

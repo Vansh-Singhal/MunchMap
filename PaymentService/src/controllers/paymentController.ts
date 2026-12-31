@@ -1,4 +1,5 @@
 import { Response } from "express";
+import { QueryFilter } from "mongoose";
 import PaymentDB, { Payment } from "../models/Payment";
 import { getProvider } from "../providers";
 import { paySandboxOrder } from "../providers/sandbox";
@@ -87,7 +88,8 @@ export const getPaymentForOrder = async (
 export const getAllPayments = async (_: PaymentAuthRequest, res: Response): Promise<Response> => {
   try {
     const { offset, limit, status }: PaymentListQuery = res.locals.validatedQuery;
-    const filter = status ? { status } : {};
+    // A failed refund of a second payment leaves the payment itself "succeeded".
+    const filter: QueryFilter<Payment> = status === "refund_failed" ? { "refunds.status": "failed" } : status ? { status } : {};
     const [payments, total] = await Promise.all([
       PaymentDB.find(filter).sort({ _id: -1 }).skip(offset).limit(limit), PaymentDB.countDocuments(filter),
     ]);

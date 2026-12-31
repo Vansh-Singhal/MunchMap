@@ -270,7 +270,7 @@ All seven applications use two-stage Node 22 images, production-only runtime dep
 
 - Only the gateway serves browsers. It accepts the origins in `ALLOWED_ORIGINS`, for HTTP and WebSocket alike, and CORS runs before every other middleware so that errors stay readable. Domain services send no CORS headers, and Compose publishes their ports on `127.0.0.1` only.
 - The gateway limits requests per network address (`REQUEST_LIMIT_PER_MINUTE`). This is a flood guard: many students share one campus address, so stricter limits count accounts, not addresses.
-- UserService limits login attempts per email and address (5 per 15 minutes) and per email (30 per hour), registrations per address (100 per hour), and wrong current passwords per account (5 per 15 minutes). Attempts are counted before the password check and cleared on success. OrderService limits placement per student (10 per minute). All are settings, return 429 with `Retry-After`, and live beside the operation they protect.
+- UserService limits login attempts per email and address (5 per 15 minutes) and per email (30 per hour), registrations per address (100 per hour), and wrong current passwords per account (5 per 15 minutes). Attempts are counted before the password check and cleared on success. OrderService limits placement per student (10 per minute). All are settings in the root `.env`, return 429 with `Retry-After`, and live beside the operation they protect.
 - Limits use `utils/rateLimiter.ts` with Redis, falling back to each process's memory when Redis is unset or unavailable. An unavailable limiter never blocks a request. Compose Redis stores nothing on disk.
 - `TRUST_PROXY` is the exact number of proxies in front of an application. UserService uses 1 behind the gateway, which passes the visitor address in `X-Forwarded-For`.
 - `graphql/utils/queryLimits.ts` limits depth, root operations, expanded fields, and tokens for HTTP and WebSocket operations. Introspection fields are exempt and disabled in production. One connection holds at most 20 subscriptions.
@@ -278,7 +278,7 @@ All seven applications use two-stage Node 22 images, production-only runtime dep
 ### Ended logins: follow STRICTLY
 
 - Deleting an account or changing a password ends every login issued before that moment. UserService stores the time as `loginsValidFrom`, checks it on every request, and is always right. It also writes `login:revoked:<userId>` to Redis for one day, the lifetime of a token.
-- Every other service calls `isLoginRevoked` in its authentication middleware and answers 401. When Redis is unavailable the check passes, so an ended login can keep working in those services until its token expires. New services must include this check.
+- Every other service calls `isLoginRevoked` in its authentication middleware and answers 401. Public pages treat an ended login as an anonymous visitor instead. When Redis is unavailable the check passes, so an ended login can keep working in those services until its token expires. New services must include this check.
 - Tokens carry `at`, their issue time in milliseconds, taken before the password is checked. The password change response sets a new cookie, which keeps the current device logged in.
 - The gateway closes the account's WebSocket connections with code 4499.
 
@@ -435,7 +435,7 @@ All paths are relative to `/api/orders`:
 - There is one payment per order, enforced by a unique index. The amount comes from OrderService, read with the student's login, and never from the client. Store and compare integer paise only.
 - Only a capture reported by the provider counts as payment: a webhook signed over the exact body bytes, or the provider's answer to a direct question. Never trust the browser saying it paid. Card data never reaches this system.
 - `recordCapture` is the single entry for captures and is safe to repeat. An exact amount publishes `payment.succeeded`; a wrong amount is set to `review` and logged; a capture for a closed order, or a second one for the same order, is refunded.
-- `order.cancelled` and `order.payment_rejected` return the full captured amount. Refunds are saved first and sent by a retrying worker with one idempotency key per payment. After 24 failed attempts, or a refusal, the status becomes `refund_failed` and a person must act. Admins find these with `getAllPayments(input: { status: refund_failed })`, and wrong amounts with `status: review`.
+- `order.cancelled` and `order.payment_rejected` return the full captured amount. Refunds are saved first and sent by a retrying worker with one idempotency key per payment. A refusal is retried like any other failure, because a low balance or another operation in progress passes. After 24 failed attempts (about 17 hours) the status becomes `refund_failed` and a person must act. Admins find these with `getAllPayments(input: { status: refund_failed })`, which also lists orders whose second payment could not be returned, and wrong amounts with `status: review`.
 - Webhooks can get lost, so unpaid payments are checked with the provider after one minute and then less and less often for a day.
 - Money goes to the platform's account. Paying outlets out, partial refunds, and cash are not implemented.
 - In deployment, expose only `POST /api/payments/webhooks/razorpay` of this service to the internet, through the reverse proxy and without changing the body. Subscribe it to `payment.captured`, `order.paid`, and `refund.failed`.
@@ -514,7 +514,7 @@ Work that the user waits for happens over HTTP. RabbitMQ only announces changes 
 
 **Services that must not miss events** use `config/eventQueue.ts`, which reads one durable quorum queue per service (`<service>.events`) and confirms a message only after it was handled. A failed message waits ten seconds in `<service>.events.retry` and is tried again for about an hour. Malformed messages, and those that never succeed, move to `<service>.events.failed`; nothing reads that queue, and the `EventsSetAside` alert reports it. After fixing the cause, move the messages back with the RabbitMQ shovel or management tools; handling them again is safe.
 
-- `user.deleted` for a vendor closes the outlet permanently and publishes `outlet.removed`. OrderService then cancels its pending, confirmed, and accepted orders.
+- `user.deleted` closes the outlet of that account, whatever its role by then, permanently and publishes `outlet.removed`. OrderService then cancels its pending, confirmed, and accepted orders.
 - `user.deleted` for a student cancels the orders the student could still have cancelled (pending and confirmed). Accepted orders stay with the vendor. NotificationService deletes the account's notifications.
 
 **Live updates**

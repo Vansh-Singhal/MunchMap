@@ -49,8 +49,6 @@ beforeEach(async () => {
 });
 
 test("deleting a vendor's account closes the outlet once and for good", async () => {
-  await handleUserDeleted(deletion("student"));
-  assert.equal((await Vendor.findById(outlet._id)).isActive, true);
   await handleUserDeleted(deletion());
   await handleUserDeleted(deletion());
   await dispatchOutletEvents();
@@ -58,6 +56,13 @@ test("deleting a vendor's account closes the outlet once and for good", async ()
   assert.equal((await request("/" + outlet.id)).status, 404);
   assert.equal((await request(`/${outlet.id}/activate`, { method: "PATCH", auth: token() })).status, 404);
   await assert.rejects(handleUserDeleted({ type: "user.deleted" }), ZodError);
+});
+
+test("deleting an account that became an admin closes its outlet, and others change nothing", async () => {
+  await handleUserDeleted({ ...deletion("student"), userId: new mongoose.Types.ObjectId().toString() });
+  assert.equal((await Vendor.findById(outlet._id)).isActive, true);
+  await handleUserDeleted(deletion("admin"));
+  assert.equal((await Vendor.findById(outlet._id)).isActive, false);
 });
 
 test("outlet changes are announced and stay stored while events cannot be sent", async () => {
@@ -78,6 +83,15 @@ test("logins from before a revocation are refused, newer ones work", async () =>
   assert.equal((await request("/me", { auth: old })).status, 401);
   assert.equal((await request("/me", { auth: jwt.sign({ id: ownerId, role: "vendor", iat: 1 }, process.env.JWT_KEY) })).status, 401);
   assert.equal((await request("/me", { auth: token() })).status, 200);
+});
+
+test("public pages stay open to an ended login, without its access", async () => {
+  await Vendor.updateOne({ _id: outlet._id }, { isActive: false });
+  const old = token(Date.now() - 1000), path = `/user/${ownerId}`;
+  assert.equal((await request(path, { auth: old })).status, 200);
+  revokedBefore = String(Date.now() - 500);
+  assert.equal((await request("/", { auth: old })).status, 200);
+  assert.equal((await request(path, { auth: old })).status, 404);
 });
 
 test("only the notification service can look up an outlet's owner", async () => {

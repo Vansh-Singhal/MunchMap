@@ -74,6 +74,6 @@ const start = async (): Promise<void> => {
 if (require.main === module) {
   start().catch((error: unknown) => {
     logger.error({ reason: error instanceof SettingError ? error.message : errorName(error) }, "Vendor service startup failed");
-    process.exitCode = 1;
+    process.exit(1);
   });
 }

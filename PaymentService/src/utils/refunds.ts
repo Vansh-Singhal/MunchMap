@@ -29,8 +29,8 @@ const sendDueRefunds = async (): Promise<void> => {
       });
       void dispatchPaymentEvents();
     } catch (error: unknown) {
-      const giveUp = (error instanceof ProviderError && error.permanent) || attempts >= maxAttempts;
-      logger.error({ paymentId: claimed.id }, giveUp ? "Refund needs attention" : "Refund delayed");
+      const giveUp = attempts >= maxAttempts, refused = error instanceof ProviderError && error.refused;
+      logger.error({ paymentId: claimed.id, refused }, giveUp ? "Refund needs attention" : "Refund delayed");
       await PaymentDB.updateOne(pending, giveUp
         ? { $set: { "refunds.$.status": "failed", ...(wholeOrder ? { status: "refund_failed" } : {}) },
           $unset: { "refunds.$.nextAttemptAt": 1 } }

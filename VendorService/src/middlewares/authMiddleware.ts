@@ -30,6 +30,8 @@ const authenticate = async (
       return;
     }
     if (await isLoginRevoked(decoded)) {
+      // Public pages stay readable for a browser that still holds an ended login.
+      if (!requiredRole) return next();
       res.status(401).json({ success: false, message: "Log in again" });
       return;
     }

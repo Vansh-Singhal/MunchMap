@@ -148,6 +148,10 @@ services:
       MONGO_URI: mongodb://user-service:${USER_DB_PASSWORD:-munchmap-local}@mongo-db:27017/userdb
       MONGO_DB_NAME: userdb
       TRUST_PROXY: 1
+      LOGIN_LIMIT_PER_VISITOR: ${LOGIN_LIMIT_PER_VISITOR:-}
+      LOGIN_LIMIT_PER_EMAIL: ${LOGIN_LIMIT_PER_EMAIL:-}
+      REGISTRATION_LIMIT: ${REGISTRATION_LIMIT:-}
+      PASSWORD_LIMIT: ${PASSWORD_LIMIT:-}
       NOTIFICATION_SERVICE_KEY: *service-key
 
     depends_on:
@@ -213,6 +217,7 @@ services:
       VENDOR_SERVICE_URL: http://vendor:3000/api/vendor
       MENU_SERVICE_URL: http://menu:3000/api/menu
       ORDER_PAYMENT_MINUTES: ${ORDER_PAYMENT_MINUTES:-15}
+      ORDER_LIMIT_PER_MINUTE: ${ORDER_LIMIT_PER_MINUTE:-}
 
     depends_on:
       <<: *needs-infrastructure
@@ -309,6 +314,7 @@ services:
       NOTIFICATION_SERVICE_URL: http://notification:3000/api/notifications
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173}
       TRUST_PROXY: ${TRUST_PROXY:-0}
+      REQUEST_LIMIT_PER_MINUTE: ${REQUEST_LIMIT_PER_MINUTE:-}
 
     depends_on:
       user:

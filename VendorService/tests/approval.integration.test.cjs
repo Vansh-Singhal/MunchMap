@@ -71,6 +71,7 @@ test("rejecting a live outlet takes it down until it is approved again", async (
   assert.equal((await activate()).status, 409);
   await Vendor.updateOne({ _id: outlet._id }, { ownerDeleted: true });
   assert.equal((await decide("approved")).status, 404);
+  assert.equal((await request("/?approval=rejected", { auth: login("admin") })).data.total, 0);
 });
 
 test("only admins can list outlets by approval", async () => {
