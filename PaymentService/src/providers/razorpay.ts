@@ -57,7 +57,7 @@ export const createRazorpayProvider = (baseUrl = "https://api.razorpay.com/v1"):
         return (await call(`/payments/${encodeURIComponent(capture.providerPaymentId)}/refund`, refundSchema,
           { amount: capture.amountPaise, speed: "normal" }, { "X-Refund-Idempotency": idempotencyKey })).id;
       } catch (error: unknown) {
-        if (error instanceof ProviderError && error.permanent && await isRefunded(capture)) return "already-refunded";
+        if (error instanceof ProviderError && error.refused && await isRefunded(capture)) return "already-refunded";
         throw error;
       }
     },

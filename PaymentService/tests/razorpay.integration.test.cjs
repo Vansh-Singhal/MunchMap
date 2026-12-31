@@ -75,10 +75,10 @@ test("refunds carry an idempotency key, and an earlier refund counts as done", a
   answers = [[400, {}], [200, { amount: 10085, amount_refunded: 10085 }]];
   assert.equal(await provider.refund(capture, "refund-key-1"), "already-refunded");
   answers = [[400, {}], [200, { amount: 10085, amount_refunded: 0 }]];
-  await assert.rejects(provider.refund(capture, "refund-key-1"), { permanent: true });
+  await assert.rejects(provider.refund(capture, "refund-key-1"), { refused: true });
   for (const status of [401, 409, 500]) {
     answers = [[status, {}]];
-    await assert.rejects(provider.refund(capture, "refund-key-1"), { permanent: false });
+    await assert.rejects(provider.refund(capture, "refund-key-1"), { refused: false });
   }
 });
 
