@@ -27,6 +27,7 @@ before(async () => {
     if (req.url === "/users/me") return account ? send(200, { user: { _id: account } }) : send(401);
     if (req.url === "/users/me/password") return send(200);
     if (req.url === `/vendor/${vendorId}`) return hidden ? send(404) : send(200, { vendor: outlet });
+    if (req.url.startsWith(`/menu/vendor/${vendorId}`)) return send(200, { menuItems: [] });
     if (req.url === `/menu/${menuItemId}`) return hidden ? send(404) : send(200, { menu: { _id: menuItemId, price: 25 } });
     if (req.url.startsWith("/notifications?")) return send(200, { notifications: [], total: 0, unreadCount: 0 });
     if (req.url === "/notifications/read") return send(200);
@@ -91,6 +92,20 @@ test("visitors receive the current outlet and menu item when they change", async
   assert.deepEqual(outletResult.data.outletUpdated, { success: true, vendor: { outletName: "Cafe", isOpen: true } });
   assert.deepEqual(menuResult.data.menuUpdated, { success: true, menuItemId, menu: { price: 25 } });
   await subscribed(0);
+});
+
+test("an outlet's menu keeps arriving after many updates", async () => {
+  const client = connect(), menus = [];
+  client.subscribe({ query: `subscription { outletUpdated(input: { vendorId: "${vendorId}" }) { vendor { menuItems { success } } } }` },
+    { next: ({ data }) => menus.push(data.outletUpdated.vendor.menuItems), error() {}, complete() {} });
+  await subscribed(1);
+  for (let update = 1; update <= 12; update += 1) {
+    await broadcastEvent({ eventId: String(update), type: "outlet.updated", vendorId });
+    for (let attempt = 0; attempt < 100 && menus.length < update; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  await client.dispose();
+  await subscribed(0);
+  assert.deepEqual([menus.length, menus.every((menu) => menu?.success)], [12, true]);
 });
 
 test("a hidden outlet or item is announced without its details", async () => {

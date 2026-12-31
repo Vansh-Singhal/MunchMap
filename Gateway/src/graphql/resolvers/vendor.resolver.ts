@@ -9,7 +9,7 @@ import { MenuListResponse, MenuPaginationInput } from "../../types/menu.types";
 import menuAPI from "../loaders/menu.api";
 import vendorAPI from "../loaders/vendor.api";
 import { livePubSub, outletTopic } from "../utils/livePubSub";
-import { countNestedMenu } from "../utils/nestedMenus";
+import { countNestedMenu, resetNestedMenus } from "../utils/nestedMenus";
 import { visibleOutletId } from "../utils/visibleOutlet";
 
 export const vendorResolvers = {
@@ -80,8 +80,10 @@ export const vendorResolvers = {
     outletUpdated: {
       subscribe: async (_: unknown, { input }: InputWrapper<VendorIdInput>, context: RequestIdentity) =>
         livePubSub.asyncIterableIterator<OutletEvent>(outletTopic(await visibleOutletId(input.vendorId, context))),
-      resolve: ({ vendorId }: OutletEvent, _: unknown, context: RequestIdentity): Promise<VendorResponse> =>
-        vendorAPI.fetchVendor(vendorId, context),
+      resolve: ({ vendorId }: OutletEvent, _: unknown, context: RequestIdentity): Promise<VendorResponse> => {
+        resetNestedMenus(context);
+        return vendorAPI.fetchVendor(vendorId, context);
+      },
     },
   },
 };

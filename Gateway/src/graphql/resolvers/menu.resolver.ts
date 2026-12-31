@@ -7,6 +7,7 @@ import { VendorIdInput } from "../../types/vendor.types";
 import menuAPI from "../loaders/menu.api";
 import { livePubSub, menuTopic } from "../utils/livePubSub";
 import { loadOutlet } from "../utils/outletLoader";
+import { resetNestedMenus } from "../utils/nestedMenus";
 import { visibleOutletId } from "../utils/visibleOutlet";
 
 export const menuResolvers = {
@@ -37,8 +38,10 @@ export const menuResolvers = {
     menuUpdated: {
       subscribe: async (_: unknown, { input }: InputWrapper<VendorIdInput>, ctx: RequestIdentity) =>
         livePubSub.asyncIterableIterator<MenuEvent>(menuTopic(await visibleOutletId(input.vendorId, ctx))),
-      resolve: async ({ menuItemId }: MenuEvent, _: unknown, ctx: RequestIdentity): Promise<MenuUpdateResponse> =>
-        ({ ...await menuAPI.getMenuItemById(menuItemId, ctx), menuItemId }),
+      resolve: async ({ menuItemId }: MenuEvent, _: unknown, ctx: RequestIdentity): Promise<MenuUpdateResponse> => {
+        resetNestedMenus(ctx);
+        return { ...await menuAPI.getMenuItemById(menuItemId, ctx), menuItemId };
+      },
     },
   },
 };

@@ -5,11 +5,14 @@ import { CreateOrderInput, Order, OrderIdInput, OrderPaginationInput, UpdateOrde
 import { OrderEvent } from "../../types/event.types";
 import orderAPI from "../loaders/order.api";
 import vendorAPI from "../loaders/vendor.api";
+import { resetNestedMenus } from "../utils/nestedMenus";
 import { loadOutlet } from "../utils/outletLoader";
 import { livePubSub, orderTopic, outletOrdersTopic } from "../utils/livePubSub";
 
-const currentOrder = (event: OrderEvent, _: unknown, ctx: RequestIdentity) =>
-  orderAPI.getOrderById(event.orderId, ctx);
+const currentOrder = (event: OrderEvent, _: unknown, ctx: RequestIdentity) => {
+  resetNestedMenus(ctx);
+  return orderAPI.getOrderById(event.orderId, ctx);
+};
 
 export const orderResolvers = {
   Order: {
