@@ -10,7 +10,7 @@ const orderResponse = z.object({
   order: z.object({
     _id: z.string().regex(/^[a-f0-9]{24}$/i),
     status: z.string(),
-    totalPrice: z.number().positive(),
+    totalPrice: z.number().nonnegative(),
     paymentDueAt: z.coerce.date().optional(),
   }),
 });
